@@ -1,0 +1,53 @@
+window.APP_CONFIG = {
+  // Dán cấu hình Firebase của bạn vào đây để chạy Realtime trên nhiều điện thoại WeChat
+  firebaseConfig: {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+    databaseURL:
+      "https://YOUR_PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_PROJECT_ID.appspot.com",
+    messagingSenderId: "YOUR_SENDER_ID",
+    appId: "YOUR_APP_ID",
+  },
+
+  roomId: "gala_event_2026",
+
+  // Cơ cấu giải thưởng song ngữ (Giải 3 -> Giải 2 -> Giải Nhất)
+  prizes: [
+    {
+      id: "third",
+      name: { vi: "GIẢI BA", zh: "三等奖" },
+      count: 6,
+      rarityClass: "rarity-pink",
+      color: "#d32ce6",
+    },
+    {
+      id: "second",
+      name: { vi: "GIẢI NHÌ", zh: "二等奖" },
+      count: 4,
+      rarityClass: "rarity-red",
+      color: "#eb4b4b",
+    },
+    {
+      id: "first",
+      name: { vi: "GIẢI NHẤT", zh: "一等奖" },
+      count: 2,
+      rarityClass: "rarity-gold",
+      color: "#ffd700",
+    },
+  ],
+
+  defaultWhitelist: ["Nguyễn Văn Sếp", "王总监"],
+
+  presetAvatars: [
+    "https://api.dicebear.com/9.x/adventurer/svg?seed=Felix&backgroundColor=b6e3f4",
+    "https://api.dicebear.com/9.x/adventurer/svg?seed=Aneka&backgroundColor=ffd5dc",
+    "https://api.dicebear.com/9.x/adventurer/svg?seed=Leo&backgroundColor=c0aede",
+    "https://api.dicebear.com/9.x/adventurer/svg?seed=Mia&backgroundColor=d1d4f9",
+    "https://api.dicebear.com/9.x/adventurer/svg?seed=Zoe&backgroundColor=ffdfbf",
+    "https://api.dicebear.com/9.x/adventurer/svg?seed=Jack&backgroundColor=a3e635",
+    "https://api.dicebear.com/9.x/adventurer/svg?seed=Luna&backgroundColor=fda4af",
+    "https://api.dicebear.com/9.x/adventurer/svg?seed=Max&backgroundColor=fde047",
+  ],
+};

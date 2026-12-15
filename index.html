@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Lucky Draw CS2 Edition</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  </head>
+  <body>
+    <!-- ==================== CHẾ ĐỘ 1: MÀN HÌNH CHÍNH (HOST) ==================== -->
+    <div id="host-app" class="hidden">
+      <header class="top-bar">
+        <div class="brand">
+          <span class="badge-live" id="connection-status">DEMO MODE</span>
+          <h1>LUCKY DRAW <span class="accent">GALA</span></h1>
+        </div>
+
+        <div class="stats-bar">
+          <div class="stat-pill">
+            <span data-i18n="stat_joined">Đã tham gia:</span>
+            <strong id="participant-count">0</strong>
+          </div>
+          <div class="stat-pill">
+            <span data-i18n="stat_eligible">Còn lại trong pool:</span>
+            <strong id="eligible-count">0</strong>
+          </div>
+
+          <!-- Nút chuyển ngôn ngữ Host -->
+          <div class="lang-switch">
+            <button type="button" class="lang-btn" data-lang="vi">VI</button>
+            <button type="button" class="lang-btn" data-lang="zh">中文</button>
+          </div>
+
+          <button
+            class="btn btn-ghost"
+            id="btn-sound"
+            data-i18n-title="btn_sound_title"
+            title="Bật/Tắt âm thanh"
+          >
+            🔊
+          </button>
+          <button
+            class="btn btn-ghost"
+            id="btn-settings"
+            data-i18n="btn_settings"
+          >
+            ⚙️ Cài đặt
+          </button>
+        </div>
+      </header>
+
+      <!-- GIAI ĐOẠN 1: QUÉT QR & BÓNG VẬT LÝ -->
+      <main id="stage-checkin" class="stage active">
+        <canvas id="physics-canvas"></canvas>
+
+        <aside class="qr-panel">
+          <h2 data-i18n="qr_title">QUÉT MÃ WECHAT ĐỂ THAM GIA</h2>
+          <div id="qrcode-box"></div>
+          <p class="qr-hint" data-i18n="qr_hint">
+            Mở WeChat → Quét mã → Nhập tên & chọn Avatar
+          </p>
+          <a
+            id="direct-checkin-link"
+            href="?mode=checkin"
+            target="_blank"
+            class="test-link"
+            data-i18n="qr_test_link"
+            >Mở thử trang Check-in ↗</a
+          >
+
+          <div class="qr-actions">
+            <button
+              class="btn btn-secondary"
+              id="btn-add-demo"
+              data-i18n="btn_add_demo"
+            >
+              + Thêm 20 người (Test)
+            </button>
+            <button
+              class="btn btn-primary btn-lg"
+              id="btn-stop-checkin"
+              data-i18n="btn_stop_checkin"
+            >
+              🔒 Dừng quét mã & Vào quay thưởng
+            </button>
+          </div>
+        </aside>
+      </main>
+
+      <!-- GIAI ĐOẠN 2: QUAY THƯỞNG PHONG CÁCH MỞ HÒM CS2 -->
+      <main id="stage-lottery" class="stage hidden">
+        <div class="prize-header">
+          <div class="prize-stepper">
+            <div class="step" data-step="0" data-i18n="step_third">
+              Giải Ba (6)
+            </div>
+            <div class="step-line"></div>
+            <div class="step" data-step="1" data-i18n="step_second">
+              Giải Nhì (4)
+            </div>
+            <div class="step-line"></div>
+            <div class="step" data-step="2" data-i18n="step_first">
+              Giải Nhất (2)
+            </div>
+          </div>
+          <h2 id="current-prize-title" class="prize-title">GIẢI BA</h2>
+          <p id="current-prize-progress" class="prize-subtitle"></p>
+        </div>
+
+        <!-- Khung mở hòm CS2 -->
+        <section class="cs2-case-wrapper">
+          <div class="cs2-needle"></div>
+          <div class="cs2-viewport" id="cs2-viewport">
+            <div class="cs2-strip" id="cs2-strip">
+              <div class="cs2-placeholder" data-i18n="cs2_placeholder">
+                Nhấn nút bên dưới để bắt đầu mở hòm
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Nút điều khiển quay -->
+        <div class="lottery-controls">
+          <button
+            class="btn btn-ghost"
+            id="btn-back-checkin"
+            data-i18n="btn_back_checkin"
+          >
+            ← Quay lại màn hình QR
+          </button>
+          <button class="btn btn-gold btn-xl" id="btn-start-spin"></button>
+          <button
+            class="btn btn-primary btn-xl hidden"
+            id="btn-next-prize"
+          ></button>
+          <button
+            class="btn btn-secondary hidden"
+            id="btn-export-csv"
+            data-i18n="btn_export_csv"
+          >
+            📥 Xuất danh sách CSV
+          </button>
+        </div>
+
+        <!-- Bảng người trúng giải -->
+        <section class="winners-board">
+          <div class="winner-col" data-tier="third">
+            <h3>
+              <span data-i18n="col_third">🏆 Giải Ba</span>
+              <span id="count-third">(0/6)</span>
+            </h3>
+            <div class="winner-list" id="winners-third"></div>
+          </div>
+          <div class="winner-col" data-tier="second">
+            <h3>
+              <span data-i18n="col_second">🏆 Giải Nhì</span>
+              <span id="count-second">(0/4)</span>
+            </h3>
+            <div class="winner-list" id="winners-second"></div>
+          </div>
+          <div class="winner-col" data-tier="first">
+            <h3>
+              <span data-i18n="col_first">👑 Giải Nhất</span>
+              <span id="count-first">(0/2)</span>
+            </h3>
+            <div class="winner-list" id="winners-first"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ==================== CHẾ ĐỘ 2: TRANG CHECK-IN TRÊN WECHAT (MOBILE) ==================== -->
+    <div id="checkin-app" class="hidden">
+      <div class="mobile-card">
+        <div class="mobile-top-row">
+          <div class="lang-switch">
+            <button type="button" class="lang-btn" data-lang="vi">VI</button>
+            <button type="button" class="lang-btn" data-lang="zh">中文</button>
+          </div>
+        </div>
+
+        <div class="mobile-header">
+          <h1 data-i18n="mobile_title">🎉 CHECK-IN QUAY THƯỞNG</h1>
+          <p data-i18n="mobile_subtitle">
+            Điền tên và chọn ảnh đại diện để xuất hiện trên màn hình lớn
+          </p>
+        </div>
+
+        <div
+          id="checkin-closed-msg"
+          class="alert-box hidden"
+          data-i18n="checkin_closed"
+        >
+          🔒 Ban tổ chức đã chốt danh sách quét mã. Vui lòng theo dõi quay
+          thưởng trên màn hình chính!
+        </div>
+
+        <form id="checkin-form">
+          <div class="avatar-upload-section">
+            <label for="avatar-file" class="avatar-preview-wrap">
+              <img id="avatar-preview" src="" alt="Avatar" />
+              <span class="camera-badge" data-i18n="camera_badge"
+                >📷 Đổi ảnh</span
+              >
+            </label>
+            <input type="file" id="avatar-file" accept="image/*" hidden />
+            <p class="small-hint" data-i18n="avatar_hint">
+              Bấm vào ảnh để chụp/chọn từ máy, hoặc chọn nhanh bên dưới:
+            </p>
+            <div class="preset-avatars" id="preset-avatars"></div>
+          </div>
+
+          <div class="form-group">
+            <label for="input-name" data-i18n="label_name"
+              >Họ và Tên (hoặc Mã NV - Tên)</label
+            >
+            <input
+              type="text"
+              id="input-name"
+              data-i18n-placeholder="placeholder_name"
+              placeholder="Ví dụ: Nguyễn Văn A"
+              maxlength="30"
+              required
+            />
+          </div>
+
+          <button
+            type="submit"
+            class="btn btn-primary btn-block btn-lg"
+            id="btn-submit-checkin"
+            data-i18n="btn_join"
+          >
+            🚀 THAM GIA NGAY
+          </button>
+        </form>
+
+        <div id="checkin-success" class="success-box hidden">
+          <img id="success-avatar" src="" alt="Your Avatar" />
+          <h2 id="success-name"></h2>
+          <p data-i18n="checkin_success_msg">
+            ✅ Check-in thành công! Hãy nhìn lên màn hình lớn để thấy quả bóng
+            của bạn.
+          </p>
+          <button
+            class="btn btn-ghost btn-sm"
+            id="btn-checkin-another"
+            data-i18n="btn_checkin_another"
+          >
+            Đăng ký hộ người khác
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: CÔNG BỐ NGƯỜI TRÚNG / WHITELIST ==================== -->
+    <div id="modal-winner" class="modal-overlay hidden">
+      <div class="modal-box winner-modal" id="winner-modal-box">
+        <div class="winner-badge" id="modal-winner-badge"></div>
+        <div class="winner-avatar-glow">
+          <img id="modal-winner-avatar" src="" alt="Winner" />
+        </div>
+        <h2 id="modal-winner-name"></h2>
+        <p id="modal-winner-prize"></p>
+
+        <div id="whitelist-controls" class="whitelist-box hidden">
+          <p class="wl-notice" data-i18n-html="wl_notice_html"></p>
+          <label class="wl-checkbox">
+            <input type="checkbox" id="wl-exclude-after-skip" checked />
+            <span data-i18n="wl_exclude_label"
+              >Loại khỏi vòng quay sau nếu nhường giải (tránh bốc trúng
+              lại)</span
+            >
+          </label>
+          <div class="wl-buttons">
+            <button
+              class="btn btn-danger btn-lg"
+              id="btn-wl-skip"
+              data-i18n="btn_wl_skip"
+            >
+              🔄 Không nhận & Quay lại suất này
+            </button>
+            <button
+              class="btn btn-gold btn-lg"
+              id="btn-wl-accept"
+              data-i18n="btn_wl_accept"
+            >
+              ✅ Xác nhận nhận giải
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: CÀI ĐẶT & WHITELIST ==================== -->
+    <div id="modal-settings" class="modal-overlay hidden">
+      <div class="modal-box settings-modal">
+        <div class="modal-header">
+          <h2 data-i18n="settings_title">⚙️ Cài đặt & Danh sách Whitelist</h2>
+          <button class="btn-close" id="btn-close-settings">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="whitelist-textarea">
+              <strong data-i18n="wl_textarea_label"
+                >Danh sách Whitelist (Mỗi tên 1 dòng - không phân biệt hoa
+                thường):</strong
+              >
+            </label>
+            <p class="small-hint" data-i18n="wl_textarea_hint"></p>
+            <textarea
+              id="whitelist-textarea"
+              rows="6"
+              data-i18n-placeholder="wl_textarea_placeholder"
+            ></textarea>
+          </div>
+
+          <div class="form-group">
+            <label
+              ><strong data-i18n="wl_quick_label"
+                >Chọn nhanh Whitelist từ người đã Check-in:</strong
+              ></label
+            >
+            <div id="participant-wl-list" class="wl-chip-list"></div>
+          </div>
+
+          <hr class="divider" />
+
+          <div class="danger-zone">
+            <button
+              class="btn btn-secondary"
+              id="btn-reopen-checkin"
+              data-i18n="btn_reopen_checkin"
+            >
+              🔓 Mở lại cổng quét QR
+            </button>
+            <button
+              class="btn btn-danger"
+              id="btn-reset-all"
+              data-i18n="btn_reset_all"
+            >
+              🗑️ Reset toàn bộ sự kiện
+            </button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button
+            class="btn btn-primary"
+            id="btn-save-settings"
+            data-i18n="btn_save_settings"
+          >
+            💾 Lưu cài đặt
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scripts (Lưu ý: i18n.js đặt trước app.js) -->
+    <script src="js/config.js"></script>
+    <script src="js/i18n.js"></script>
+    <script src="js/sound.js"></script>
+    <script src="js/physics.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
