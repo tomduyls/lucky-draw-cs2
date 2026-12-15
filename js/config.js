@@ -3,12 +3,13 @@ window.APP_CONFIG = {
   firebaseConfig: {
     apiKey: "AIzaSyAEuFhILPBDd5ugeUtSEBpFNuiAuxbXZjw",
     authDomain: "lucky-draw-haitong.firebaseapp.com",
-    databaseURL: "https://lucky-draw-haitong-default-rtdb.asia-southeast1.firebasedatabase.app",
+    databaseURL:
+      "https://lucky-draw-haitong-default-rtdb.asia-southeast1.firebasedatabase.app",
     projectId: "lucky-draw-haitong",
     storageBucket: "lucky-draw-haitong.firebasestorage.app",
     messagingSenderId: "156658466221",
     appId: "1:156658466221:web:d61bd49b86d3d8c3be7524",
-    measurementId: "G-N13LDMMEFR"
+    measurementId: "G-N13LDMMEFR",
   },
 
   roomId: "gala_event_2026",
@@ -38,7 +39,7 @@ window.APP_CONFIG = {
     },
   ],
 
-  defaultWhitelist: ["Nguyễn Văn Sếp", "王总监"],
+  defaultWhitelist: ["芦老师"],
 
   presetAvatars: [
     "https://api.dicebear.com/9.x/adventurer/svg?seed=Felix&backgroundColor=b6e3f4",
