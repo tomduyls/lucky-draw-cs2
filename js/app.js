@@ -456,7 +456,7 @@
       cfg.wechat &&
       cfg.wechat.enabled &&
       cfg.wechat.appId &&
-      cfg.wechat.appId !== "DAN_APPID_SANDBOX_VAO_DAY"
+      cfg.wechat.appId !== "wx81cff406b03f0ca7"
     ) {
       const redirectUri = encodeURIComponent(checkinUrl);
       qrTargetUrl =

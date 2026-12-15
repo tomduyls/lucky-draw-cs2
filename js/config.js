@@ -17,7 +17,7 @@ window.APP_CONFIG = {
   // Cấu hình lấy Avatar & Tên thật qua WeChat Sandbox + Cloudflare Worker
   wechat: {
     enabled: true, // Đổi thành false nếu muốn quay lại kiểu nhập tay thủ công
-    appId: "DAN_APPID_SANDBOX_VAO_DAY",
+    appId: "wx81cff406b03f0ca7",
     workerUrl: "https://wechat-lucky-proxy.duybuiduc1.workers.dev/",
   },
 
