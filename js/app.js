@@ -285,7 +285,9 @@
         const data = await res.json();
 
         if (!data.ok || !data.openid) {
-          throw new Error(data.error || "OAuth failed");
+          throw new Error(
+            `${data.errcode || ""} ${data.error || "OAuth failed"}`.trim(),
+          );
         }
 
         // Nếu WeChat trả về chế độ trang tạm (Snapshot - avatar xám), hiện thông báo & mở form nhập tay dự phòng
@@ -339,7 +341,13 @@
       } catch (err) {
         console.error("WeChat OAuth Error:", err);
         if (loadingBox) loadingBox.classList.add("hidden");
-        showNotice("wechat_error");
+        const errDetail = `${i18n.t("wechat_error")} [${err.message}]`;
+        if (noticeBox) {
+          noticeBox.textContent = errDetail;
+          noticeBox.classList.remove("hidden");
+        } else {
+          alert(errDetail);
+        }
         form.classList.remove("hidden");
         listenRoomStatus();
         return false;
