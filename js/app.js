@@ -88,8 +88,18 @@
   }
 
   // =========================================================================
-  // PHẦN A: LOGIC TRANG CHECK-IN (MỞ TRÊN WECHAT ĐIỆN THOẠI)
+  // PHẦN A: LOGIC TRANG CHECK-IN (MỞ TRÊN WECHAT ĐIỆN THOẠI - KHÓA 1 LẦN/THIẾT BỊ)
   // =========================================================================
+  function getOrCreateDeviceId() {
+    const DEVICE_KEY = "lucky_draw_device_id";
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      id = "dev_" + Date.now() + "_" + randomInt(1000000);
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  }
+
   function initCheckinPage() {
     document.getElementById("checkin-app").classList.remove("hidden");
 
@@ -100,9 +110,86 @@
     const closedMsg = document.getElementById("checkin-closed-msg");
     const successBox = document.getElementById("checkin-success");
 
+    const CHECKIN_RECORD_KEY = `lucky_draw_checkin_${cfg.roomId}`;
+    const deviceId = getOrCreateDeviceId();
+
+    let hasCheckedIn = false;
+    let isRoomOpen = true;
     let selectedAvatar = cfg.presetAvatars[randomInt(cfg.presetAvatars.length)];
     previewImg.src = selectedAvatar;
 
+    function showSuccessScreen(record) {
+      hasCheckedIn = true;
+      form.classList.add("hidden");
+      closedMsg.classList.add("hidden");
+      successBox.classList.remove("hidden");
+      document.getElementById("success-avatar").src = record.avatar;
+      document.getElementById("success-name").textContent = record.name;
+    }
+
+    function applyCheckinStatus(isOpen) {
+      isRoomOpen = isOpen;
+      if (hasCheckedIn) return;
+      if (!isOpen) {
+        closedMsg.classList.remove("hidden");
+        form.classList.add("hidden");
+      } else {
+        closedMsg.classList.add("hidden");
+        form.classList.remove("hidden");
+      }
+    }
+
+    // Kiểm tra ngay từ localStorage để ẩn form tức thì nếu thiết bị đã quét trước đó
+    let savedRecord = null;
+    try {
+      savedRecord = JSON.parse(
+        localStorage.getItem(CHECKIN_RECORD_KEY) || "null",
+      );
+    } catch (_) {}
+
+    if (savedRecord && savedRecord.id) {
+      showSuccessScreen(savedRecord);
+    }
+
+    // Đối chiếu lại với dữ liệu hiện tại (nếu Host đã Reset sự kiện thì tự mở khóa lại)
+    async function verifyExistingCheckin() {
+      const checkId = (savedRecord && savedRecord.id) || deviceId;
+      if (useFirebase) {
+        try {
+          const snap = await roomRef(`participants/${checkId}`).once("value");
+          if (snap.exists()) {
+            const data = snap.val();
+            localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(data));
+            showSuccessScreen(data);
+          } else if (hasCheckedIn) {
+            localStorage.removeItem(CHECKIN_RECORD_KEY);
+            hasCheckedIn = false;
+            successBox.classList.add("hidden");
+            applyCheckinStatus(isRoomOpen);
+          }
+        } catch (err) {
+          console.error("Verify checkin error:", err);
+        }
+      } else {
+        const savedList = JSON.parse(
+          localStorage.getItem("demo_participants") || "[]",
+        );
+        const existing = savedList.find((p) => p.id === checkId);
+        if (existing) {
+          localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(existing));
+          showSuccessScreen(existing);
+        } else if (hasCheckedIn) {
+          localStorage.removeItem(CHECKIN_RECORD_KEY);
+          hasCheckedIn = false;
+          successBox.classList.add("hidden");
+          applyCheckinStatus(isRoomOpen);
+        }
+      }
+    }
+
+    verifyExistingCheckin();
+
+    // Hiển thị các avatar mặc định
     cfg.presetAvatars.forEach((url) => {
       const img = document.createElement("img");
       img.src = url;
@@ -118,6 +205,7 @@
       presetContainer.appendChild(img);
     });
 
+    // Nén ảnh tải lên từ điện thoại
     fileInput.addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -145,16 +233,6 @@
       reader.readAsDataURL(file);
     });
 
-    function applyCheckinStatus(isOpen) {
-      if (!isOpen) {
-        closedMsg.classList.remove("hidden");
-        form.classList.add("hidden");
-      } else if (successBox.classList.contains("hidden")) {
-        closedMsg.classList.add("hidden");
-        form.classList.remove("hidden");
-      }
-    }
-
     if (useFirebase) {
       roomRef("status").on("value", (snap) => {
         applyCheckinStatus(snap.val() !== "closed");
@@ -165,8 +243,11 @@
       };
     }
 
+    // Gửi thông tin Check-in (chỉ cho phép 1 lần/thiết bị)
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (hasCheckedIn || !isRoomOpen) return;
+
       const name = document.getElementById("input-name").value.trim();
       if (!name) return;
 
@@ -175,7 +256,7 @@
       btn.textContent = i18n.t("btn_joining");
 
       const participant = {
-        id: "u_" + Date.now() + "_" + randomInt(9999),
+        id: deviceId,
         name,
         avatar: selectedAvatar,
         joinedAt: Date.now(),
@@ -188,16 +269,16 @@
           const saved = JSON.parse(
             localStorage.getItem("demo_participants") || "[]",
           );
-          saved.push(participant);
-          localStorage.setItem("demo_participants", JSON.stringify(saved));
-          if (localChannel)
-            localChannel.postMessage({ type: "JOIN", participant });
+          if (!saved.some((p) => p.id === participant.id)) {
+            saved.push(participant);
+            localStorage.setItem("demo_participants", JSON.stringify(saved));
+            if (localChannel)
+              localChannel.postMessage({ type: "JOIN", participant });
+          }
         }
 
-        form.classList.add("hidden");
-        successBox.classList.remove("hidden");
-        document.getElementById("success-avatar").src = selectedAvatar;
-        document.getElementById("success-name").textContent = name;
+        localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(participant));
+        showSuccessScreen(participant);
       } catch (err) {
         alert(i18n.t("alert_submit_error") + err.message);
       } finally {
@@ -205,14 +286,6 @@
         btn.textContent = i18n.t("btn_join");
       }
     });
-
-    document
-      .getElementById("btn-checkin-another")
-      .addEventListener("click", () => {
-        document.getElementById("input-name").value = "";
-        successBox.classList.add("hidden");
-        form.classList.remove("hidden");
-      });
   }
 
   // =========================================================================
