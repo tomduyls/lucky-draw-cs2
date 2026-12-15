@@ -615,6 +615,105 @@
     renderWinnersBoard();
   }
 
+  function shuffleArray(arr) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1);
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function buildFairStrip(pool, winner, totalCards, winIndex) {
+    const n = pool.length;
+    if (n === 1) {
+      return Array.from({ length: totalCards }, () => pool[0]);
+    }
+
+    // 1. Nếu số người >= tổng số thẻ: 100% không lặp bất kỳ ai trên toàn băng chuyền
+    if (n >= totalCards) {
+      const others = shuffleArray(pool.filter((p) => p.id !== winner.id));
+      const strip = others.slice(0, totalCards - 1);
+      strip.splice(winIndex, 0, winner);
+      return strip;
+    }
+
+    // 2. Nếu còn 2 hoặc 3 người: xếp xen kẽ đều nhau và chốt đúng winner tại winIndex
+    if (n <= 3) {
+      const others = shuffleArray(pool.filter((p) => p.id !== winner.id));
+      const pattern = [winner, ...others];
+      return Array.from({ length: totalCards }, (_, i) => {
+        const offset = (((i - winIndex) % n) + n) % n;
+        return pattern[offset];
+      });
+    }
+
+    // 3. Nếu 4 <= n < totalCards: xoay vòng công bằng, giãn cách tối thiểu (n - 2) thẻ
+    const minGap = n - 2;
+    const strip = [];
+    let bag = shuffleArray(pool);
+    let skipWinnerNextBag = false;
+
+    for (let idx = 0; idx < totalCards; idx++) {
+      // Chốt đúng người trúng tại vị trí kim dừng
+      if (idx === winIndex) {
+        strip.push(winner);
+        const wIdx = bag.findIndex((p) => p.id === winner.id);
+        if (wIdx !== -1) {
+          bag.splice(wIdx, 1);
+        } else {
+          skipWinnerNextBag = true;
+        }
+        continue;
+      }
+
+      const inWinnerGuardZone = idx >= winIndex - minGap && idx < winIndex;
+      const recentIds = new Set(
+        strip.slice(Math.max(0, idx - minGap)).map((p) => p.id),
+      );
+
+      let pickIdx = bag.findIndex(
+        (p) =>
+          !recentIds.has(p.id) && !(inWinnerGuardZone && p.id === winner.id),
+      );
+
+      // Nếu túi hiện tại không còn ai hợp lệ (ví dụ chỉ còn winner đang giữ cho winIndex), nạp thêm vòng mới không trùng
+      if (pickIdx === -1) {
+        const existingIds = new Set(bag.map((p) => p.id));
+        const nextPool = pool.filter(
+          (p) =>
+            !existingIds.has(p.id) &&
+            !(skipWinnerNextBag && p.id === winner.id),
+        );
+        skipWinnerNextBag = false;
+        bag = [...bag, ...shuffleArray(nextPool)];
+
+        pickIdx = bag.findIndex(
+          (p) =>
+            !recentIds.has(p.id) && !(inWinnerGuardZone && p.id === winner.id),
+        );
+      }
+
+      if (pickIdx === -1) {
+        pickIdx = bag.findIndex(
+          (p) => !(inWinnerGuardZone && p.id === winner.id),
+        );
+        if (pickIdx === -1) pickIdx = 0;
+      }
+
+      strip.push(bag.splice(pickIdx, 1)[0]);
+
+      if (bag.length === 0) {
+        bag = shuffleArray(
+          skipWinnerNextBag ? pool.filter((p) => p.id !== winner.id) : pool,
+        );
+        skipWinnerNextBag = false;
+      }
+    }
+
+    return strip;
+  }
+
   function spinCS2Case(pool, prize) {
     return new Promise((resolve) => {
       const viewport = document.getElementById("cs2-viewport");
@@ -626,13 +725,16 @@
       const TOTAL_CARDS = 68;
       const WIN_INDEX = 54;
 
+      // Chọn người thắng công bằng hoàn toàn (tỷ lệ 1 / pool.length cho tất cả mọi người)
       const winner = pool[randomInt(pool.length)];
+
+      // Dựng dải thẻ không lặp trong cùng khung hình
+      const cardsData = buildFairStrip(pool, winner, TOTAL_CARDS, WIN_INDEX);
 
       strip.innerHTML = "";
       strip.style.transform = "translateX(0px)";
 
-      for (let i = 0; i < TOTAL_CARDS; i++) {
-        const person = i === WIN_INDEX ? winner : pool[randomInt(pool.length)];
+      cardsData.forEach((person) => {
         const card = document.createElement("div");
         card.className = `cs2-card ${prize.rarityClass}`;
         card.innerHTML = `
@@ -640,7 +742,7 @@
           <div class="card-name">${person.name}</div>
         `;
         strip.appendChild(card);
-      }
+      });
 
       const viewportCenter = viewport.clientWidth / 2;
       const randomJitter = (Math.random() - 0.5) * (CARD_WIDTH * 0.68);
