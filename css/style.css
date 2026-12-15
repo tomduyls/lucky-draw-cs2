@@ -922,3 +922,63 @@ body {
   justify-content: flex-end;
   margin-bottom: 10px;
 }
+
+/* ==================== CANCEL / REMOVE WINNER CONTROLS ==================== */
+.prize-stepper .step.clickable {
+  cursor: pointer;
+  transition:
+    filter 0.15s,
+    border-color 0.15s;
+}
+
+.prize-stepper .step.clickable:hover {
+  filter: brightness(1.18);
+}
+
+.winner-action-box {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.18);
+}
+
+.winner-countdown {
+  font-size: 13px !important;
+  color: #fde047 !important;
+  margin-bottom: 14px;
+}
+
+.winner-action-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.btn-remove-winner {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.btn-remove-winner:hover:not(:disabled) {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.btn-remove-winner:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}

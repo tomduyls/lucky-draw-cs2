@@ -14,9 +14,8 @@
 
   const state = {
     participants: [],
-    excludedIds: new Set(),
+    excludedIds: new Set(), // Người đã trúng HOẶC vắng mặt/nhường giải -> không quay trúng lại
     winners: { third: [], second: [], first: [] },
-    whitelist: [...cfg.defaultWhitelist],
     currentPrizeIndex: 0,
     isSpinning: false,
     checkinOpen: true,
@@ -64,17 +63,20 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  function normalizeName(name) {
-    return (name || "").trim().toLowerCase().replace(/\s+/g, " ");
-  }
-
-  function isWhitelisted(participant) {
-    const target = normalizeName(participant.name);
-    return state.whitelist.some((w) => normalizeName(w) === target);
-  }
-
   function getEligibleParticipants() {
     return state.participants.filter((p) => !state.excludedIds.has(p.id));
+  }
+
+  function findNextUnfinishedPrizeIndex(fromIndex) {
+    for (let i = fromIndex + 1; i < cfg.prizes.length; i++) {
+      const p = cfg.prizes[i];
+      if (state.winners[p.id].length < p.count) return i;
+    }
+    for (let i = 0; i < fromIndex; i++) {
+      const p = cfg.prizes[i];
+      if (state.winners[p.id].length < p.count) return i;
+    }
+    return -1;
   }
 
   function bindLanguageSwitchers() {
@@ -269,15 +271,9 @@
     updateStatsUI();
     updatePrizeStageUI();
 
-    // Cập nhật lại các chữ động khi đổi ngôn ngữ trên màn hình Host
     i18n.onChange(() => {
       updateConnectionBadge();
       updatePrizeStageUI();
-      if (
-        !document.getElementById("modal-settings").classList.contains("hidden")
-      ) {
-        renderSettingsModal();
-      }
     });
   }
 
@@ -296,6 +292,19 @@
       getEligibleParticipants().length;
   }
 
+  function resetStripPlaceholder() {
+    const strip = document.getElementById("cs2-strip");
+    strip.innerHTML = `<div class="cs2-placeholder" data-i18n="cs2_ready_next">${i18n.t("cs2_ready_next")}</div>`;
+    strip.style.transform = "translateX(0px)";
+  }
+
+  function switchToPrize(index) {
+    if (state.isSpinning || index < 0 || index >= cfg.prizes.length) return;
+    state.currentPrizeIndex = index;
+    resetStripPlaceholder();
+    updatePrizeStageUI();
+  }
+
   // ==================== CÁC SỰ KIỆN NÚT BẤM HOST ====================
   function bindHostEvents() {
     document.getElementById("btn-sound").addEventListener("click", (e) => {
@@ -303,7 +312,6 @@
       e.target.textContent = muted ? "🔇" : "🔊";
     });
 
-    // Nút thêm 20 người mẫu song ngữ Việt - Trung để Test
     document.getElementById("btn-add-demo").addEventListener("click", () => {
       SoundEngine.init();
       const sampleNames = [
@@ -340,7 +348,7 @@
               cfg.presetAvatars[(baseIndex + idx) % cfg.presetAvatars.length],
           };
           addParticipantToHost(p, true);
-        }, idx * 120);
+        }, idx * 80);
       });
     });
 
@@ -369,20 +377,22 @@
         physics.start();
       });
 
+    // Cho phép bấm trực tiếp vào thanh Giải Ba / Giải Nhì / Giải Nhất để chuyển qua lại khi cần
+    document.querySelectorAll(".prize-stepper .step").forEach((el) => {
+      el.addEventListener("click", () => {
+        const idx = parseInt(el.dataset.step, 10);
+        if (!isNaN(idx)) switchToPrize(idx);
+      });
+    });
+
     document.getElementById("btn-start-spin").addEventListener("click", () => {
       SoundEngine.init();
       runCurrentPrizeBatch();
     });
 
-    document.getElementById("btn-next-prize").addEventListener("click", () => {
-      if (state.currentPrizeIndex < cfg.prizes.length - 1) {
-        state.currentPrizeIndex++;
-        document.getElementById("cs2-strip").innerHTML =
-          `<div class="cs2-placeholder" data-i18n="cs2_ready_next">${i18n.t("cs2_ready_next")}</div>`;
-        document.getElementById("cs2-strip").style.transform =
-          "translateX(0px)";
-        updatePrizeStageUI();
-      }
+    document.getElementById("btn-next-prize").addEventListener("click", (e) => {
+      const targetIdx = parseInt(e.currentTarget.dataset.targetIndex, 10);
+      if (!isNaN(targetIdx)) switchToPrize(targetIdx);
     });
 
     document
@@ -391,24 +401,12 @@
 
     const settingsModal = document.getElementById("modal-settings");
     document.getElementById("btn-settings").addEventListener("click", () => {
-      renderSettingsModal();
       settingsModal.classList.remove("hidden");
     });
 
     document
       .getElementById("btn-close-settings")
       .addEventListener("click", () => {
-        settingsModal.classList.add("hidden");
-      });
-
-    document
-      .getElementById("btn-save-settings")
-      .addEventListener("click", () => {
-        const raw = document.getElementById("whitelist-textarea").value;
-        state.whitelist = raw
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean);
         settingsModal.classList.add("hidden");
       });
 
@@ -442,44 +440,34 @@
     }
   }
 
-  function renderSettingsModal() {
-    const textarea = document.getElementById("whitelist-textarea");
-    textarea.value = state.whitelist.join("\n");
+  // ==================== XÓA NGƯỜI TRÚNG SAU KHI QUAY & QUAY BÙ ====================
+  function removeWinner(prizeId, winnerId) {
+    if (state.isSpinning) return;
+    const prizeIndex = cfg.prizes.findIndex((p) => p.id === prizeId);
+    if (prizeIndex === -1) return;
 
-    const chipContainer = document.getElementById("participant-wl-list");
-    chipContainer.innerHTML = "";
+    const prize = cfg.prizes[prizeIndex];
+    const list = state.winners[prizeId];
+    const targetIdx = list.findIndex((w) => w.id === winnerId);
+    if (targetIdx === -1) return;
 
-    if (state.participants.length === 0) {
-      chipContainer.innerHTML = `<span class="small-hint">${i18n.t("wl_empty_participants")}</span>`;
-      return;
-    }
+    const target = list[targetIdx];
+    const ok = confirm(
+      i18n.t("confirm_remove_winner", {
+        name: target.name,
+        prize: getPrizeName(prize),
+      }),
+    );
+    if (!ok) return;
 
-    state.participants.forEach((p) => {
-      const chip = document.createElement("span");
-      const inWL = isWhitelisted(p);
-      chip.className = "wl-chip" + (inWL ? " selected" : "");
-      chip.textContent = (inWL ? "⭐ " : "") + p.name;
-      chip.onclick = () => {
-        const lines = textarea.value
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        const idx = lines.findIndex(
-          (l) => normalizeName(l) === normalizeName(p.name),
-        );
-        if (idx >= 0) {
-          lines.splice(idx, 1);
-          chip.classList.remove("selected");
-          chip.textContent = p.name;
-        } else {
-          lines.push(p.name);
-          chip.classList.add("selected");
-          chip.textContent = "⭐ " + p.name;
-        }
-        textarea.value = lines.join("\n");
-      };
-      chipContainer.appendChild(chip);
-    });
+    // Xóa khỏi bảng trúng giải (vẫn giữ trong excludedIds để không bị bốc trúng lại)
+    list.splice(targetIdx, 1);
+
+    // Chuyển ngay về hạng giải vừa bị thiếu suất để bấm Quay bù 1 chạm
+    state.currentPrizeIndex = prizeIndex;
+    resetStripPlaceholder();
+    updateStatsUI();
+    updatePrizeStageUI();
   }
 
   // ==================== CẬP NHẬT GIAO DIỆN GIẢI THƯỞNG ====================
@@ -497,33 +485,51 @@
     );
 
     document.querySelectorAll(".prize-stepper .step").forEach((el, idx) => {
+      const p = cfg.prizes[idx];
+      const isFull = state.winners[p.id].length >= p.count;
       el.classList.remove("active", "done");
-      if (idx < state.currentPrizeIndex) el.classList.add("done");
-      else if (idx === state.currentPrizeIndex) {
-        el.classList.add(remaining === 0 ? "done" : "active");
+      if (idx === state.currentPrizeIndex) {
+        el.classList.add(isFull ? "done" : "active");
+      } else if (isFull) {
+        el.classList.add("done");
       }
     });
 
     const btnSpin = document.getElementById("btn-start-spin");
     const btnNext = document.getElementById("btn-next-prize");
     const btnExport = document.getElementById("btn-export-csv");
+    const nextUnfinished = findNextUnfinishedPrizeIndex(
+      state.currentPrizeIndex,
+    );
 
     if (remaining > 0) {
       btnSpin.classList.remove("hidden");
       btnSpin.disabled = state.isSpinning;
-      btnSpin.textContent = state.isSpinning
-        ? i18n.t("btn_spin_running", { prize: prizeName })
-        : i18n.t("btn_spin_idle", { prize: prizeName, count: remaining });
+      if (state.isSpinning) {
+        btnSpin.textContent = i18n.t("btn_spin_running", { prize: prizeName });
+      } else if (remaining === 1) {
+        btnSpin.textContent = i18n.t("btn_spin_single", { prize: prizeName });
+      } else {
+        btnSpin.textContent = i18n.t("btn_spin_idle", {
+          prize: prizeName,
+          count: remaining,
+        });
+      }
       btnNext.classList.add("hidden");
+      btnExport.classList.add("hidden");
     } else {
       btnSpin.classList.add("hidden");
-      if (state.currentPrizeIndex < cfg.prizes.length - 1) {
-        const nextPrize = cfg.prizes[state.currentPrizeIndex + 1];
+      if (nextUnfinished !== -1) {
+        const nextPrize = cfg.prizes[nextUnfinished];
+        const nextRemaining =
+          nextPrize.count - state.winners[nextPrize.id].length;
+        btnNext.dataset.targetIndex = String(nextUnfinished);
         btnNext.textContent = i18n.t("btn_next_prize", {
           prize: getPrizeName(nextPrize),
-          count: nextPrize.count,
+          count: nextRemaining,
         });
         btnNext.classList.remove("hidden");
+        btnExport.classList.add("hidden");
       } else {
         btnNext.classList.add("hidden");
         btnExport.classList.remove("hidden");
@@ -540,22 +546,46 @@
         `(${list.length}/${prize.count})`;
       const container = document.getElementById(`winners-${prize.id}`);
       container.innerHTML = "";
+
       list.forEach((w, idx) => {
         const item = document.createElement("div");
         item.className = "winner-item";
-        item.innerHTML = `
-          <img src="${w.avatar}" alt="${w.name}" />
-          <div class="w-info">
-            <div class="w-name">${w.name}</div>
-            <div class="w-slot">${i18n.t("winner_slot", { slot: idx + 1 })}</div>
-          </div>
-        `;
+
+        const img = document.createElement("img");
+        img.src = w.avatar;
+        img.alt = w.name;
+
+        const info = document.createElement("div");
+        info.className = "w-info";
+
+        const nameEl = document.createElement("div");
+        nameEl.className = "w-name";
+        nameEl.textContent = w.name;
+
+        const slotEl = document.createElement("div");
+        slotEl.className = "w-slot";
+        slotEl.textContent = i18n.t("winner_slot", { slot: idx + 1 });
+
+        info.appendChild(nameEl);
+        info.appendChild(slotEl);
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "btn-remove-winner";
+        removeBtn.textContent = "✕";
+        removeBtn.title = i18n.t("btn_remove_winner_title");
+        removeBtn.disabled = state.isSpinning;
+        removeBtn.addEventListener("click", () => removeWinner(prize.id, w.id));
+
+        item.appendChild(img);
+        item.appendChild(info);
+        item.appendChild(removeBtn);
         container.appendChild(item);
       });
     });
   }
 
-  // ==================== LOGIC QUAY CS2 LIÊN TỤC & WHITELIST ====================
+  // ==================== LOGIC QUAY CS2 LIÊN TỤC ====================
   async function runCurrentPrizeBatch() {
     if (state.isSpinning) return;
     const prize = cfg.prizes[state.currentPrizeIndex];
@@ -579,28 +609,26 @@
 
       const winner = await spinCS2Case(pool, prize);
 
-      if (isWhitelisted(winner)) {
-        SoundEngine.playWhitelistAlert();
-        const decision = await askWhitelistDecision(winner, prize, slotNumber);
+      SoundEngine.playWin(state.currentPrizeIndex);
+      fireConfetti(state.currentPrizeIndex);
 
-        if (decision.action === "accept") {
-          confirmWinner(winner, prize);
-          fireConfetti(state.currentPrizeIndex);
-          await sleep(1000);
-        } else {
-          if (decision.excludeAfterSkip) {
-            state.excludedIds.add(winner.id);
-            updateStatsUI();
-          }
-          await sleep(450);
-          continue;
-        }
-      } else {
-        SoundEngine.playWin(state.currentPrizeIndex);
-        confirmWinner(winner, prize);
-        fireConfetti(state.currentPrizeIndex);
-        await showAutoWinnerBanner(winner, prize, slotNumber, 2400);
+      // Hiện popup công bố có nút Tạm dừng & Hủy suất ngay lập tức
+      const decision = await showWinnerBannerWithActions(
+        winner,
+        prize,
+        slotNumber,
+        3,
+      );
+
+      if (decision === "cancel") {
+        // Người trúng vắng mặt / nhường giải -> loại khỏi pool và quay lại đúng suất này
+        state.excludedIds.add(winner.id);
+        updateStatsUI();
+        await sleep(350);
+        continue;
       }
+
+      confirmWinner(winner, prize);
     }
 
     state.isSpinning = false;
@@ -615,6 +643,7 @@
     renderWinnersBoard();
   }
 
+  // ==================== DỰNG BĂNG CHUYỀN CÔNG BẰNG KHÔNG LẶP ====================
   function shuffleArray(arr) {
     const copy = [...arr];
     for (let i = copy.length - 1; i > 0; i--) {
@@ -630,7 +659,6 @@
       return Array.from({ length: totalCards }, () => pool[0]);
     }
 
-    // 1. Nếu số người >= tổng số thẻ: 100% không lặp bất kỳ ai trên toàn băng chuyền
     if (n >= totalCards) {
       const others = shuffleArray(pool.filter((p) => p.id !== winner.id));
       const strip = others.slice(0, totalCards - 1);
@@ -638,7 +666,6 @@
       return strip;
     }
 
-    // 2. Nếu còn 2 hoặc 3 người: xếp xen kẽ đều nhau và chốt đúng winner tại winIndex
     if (n <= 3) {
       const others = shuffleArray(pool.filter((p) => p.id !== winner.id));
       const pattern = [winner, ...others];
@@ -648,14 +675,12 @@
       });
     }
 
-    // 3. Nếu 4 <= n < totalCards: xoay vòng công bằng, giãn cách tối thiểu (n - 2) thẻ
     const minGap = n - 2;
     const strip = [];
     let bag = shuffleArray(pool);
     let skipWinnerNextBag = false;
 
     for (let idx = 0; idx < totalCards; idx++) {
-      // Chốt đúng người trúng tại vị trí kim dừng
       if (idx === winIndex) {
         strip.push(winner);
         const wIdx = bag.findIndex((p) => p.id === winner.id);
@@ -677,7 +702,6 @@
           !recentIds.has(p.id) && !(inWinnerGuardZone && p.id === winner.id),
       );
 
-      // Nếu túi hiện tại không còn ai hợp lệ (ví dụ chỉ còn winner đang giữ cho winIndex), nạp thêm vòng mới không trùng
       if (pickIdx === -1) {
         const existingIds = new Set(bag.map((p) => p.id));
         const nextPool = pool.filter(
@@ -725,10 +749,7 @@
       const TOTAL_CARDS = 68;
       const WIN_INDEX = 54;
 
-      // Chọn người thắng công bằng hoàn toàn (tỷ lệ 1 / pool.length cho tất cả mọi người)
       const winner = pool[randomInt(pool.length)];
-
-      // Dựng dải thẻ không lặp trong cùng khung hình
       const cardsData = buildFairStrip(pool, winner, TOTAL_CARDS, WIN_INDEX);
 
       strip.innerHTML = "";
@@ -737,10 +758,14 @@
       cardsData.forEach((person) => {
         const card = document.createElement("div");
         card.className = `cs2-card ${prize.rarityClass}`;
-        card.innerHTML = `
-          <img src="${person.avatar}" alt="${person.name}" />
-          <div class="card-name">${person.name}</div>
-        `;
+        const img = document.createElement("img");
+        img.src = person.avatar;
+        img.alt = person.name;
+        const nameDiv = document.createElement("div");
+        nameDiv.className = "card-name";
+        nameDiv.textContent = person.name;
+        card.appendChild(img);
+        card.appendChild(nameDiv);
         strip.appendChild(card);
       });
 
@@ -778,10 +803,19 @@
     });
   }
 
-  // ==================== MODAL CÔNG BỐ & XỬ LÝ WHITELIST ====================
-  function showAutoWinnerBanner(winner, prize, slotNumber, durationMs) {
+  // ==================== POPUP CÔNG BỐ CÓ TẠM DỪNG & HỦY SUẤT ====================
+  function showWinnerBannerWithActions(
+    winner,
+    prize,
+    slotNumber,
+    autoSeconds = 3,
+  ) {
     return new Promise((resolve) => {
       const modal = document.getElementById("modal-winner");
+      const countdownEl = document.getElementById("winner-countdown-text");
+      const btnPause = document.getElementById("btn-winner-pause");
+      const btnCancel = document.getElementById("btn-winner-cancel");
+
       document.getElementById("modal-winner-badge").textContent = i18n.t(
         "modal_badge_win",
         { prize: getPrizeName(prize), slot: slotNumber },
@@ -790,46 +824,55 @@
       document.getElementById("modal-winner-name").textContent = winner.name;
       document.getElementById("modal-winner-prize").textContent =
         i18n.t("modal_win_sub");
-      document.getElementById("whitelist-controls").classList.add("hidden");
+
+      let secondsLeft = autoSeconds;
+      let isPaused = false;
+      let finished = false;
+
+      btnPause.textContent = i18n.t("btn_winner_pause");
+      btnPause.className = "btn btn-secondary";
+      countdownEl.textContent = i18n.t("winner_countdown", {
+        sec: secondsLeft,
+      });
 
       modal.classList.remove("hidden");
-      setTimeout(() => {
-        modal.classList.add("hidden");
-        resolve();
-      }, durationMs);
-    });
-  }
 
-  function askWhitelistDecision(winner, prize, slotNumber) {
-    return new Promise((resolve) => {
-      const modal = document.getElementById("modal-winner");
-      const wlBox = document.getElementById("whitelist-controls");
-
-      document.getElementById("modal-winner-badge").textContent = i18n.t(
-        "modal_badge_wl",
-        { prize: getPrizeName(prize), slot: slotNumber },
-      );
-      document.getElementById("modal-winner-avatar").src = winner.avatar;
-      document.getElementById("modal-winner-name").textContent = winner.name;
-      document.getElementById("modal-winner-prize").textContent =
-        i18n.t("modal_wl_sub");
-      wlBox.classList.remove("hidden");
-      modal.classList.remove("hidden");
-
-      const btnAccept = document.getElementById("btn-wl-accept");
-      const btnSkip = document.getElementById("btn-wl-skip");
-      const chkExclude = document.getElementById("wl-exclude-after-skip");
+      const timer = setInterval(() => {
+        if (isPaused || finished) return;
+        secondsLeft -= 1;
+        if (secondsLeft <= 0) {
+          cleanup("accept");
+        } else {
+          countdownEl.textContent = i18n.t("winner_countdown", {
+            sec: secondsLeft,
+          });
+        }
+      }, 1000);
 
       function cleanup(result) {
-        btnAccept.onclick = null;
-        btnSkip.onclick = null;
+        if (finished) return;
+        finished = true;
+        clearInterval(timer);
+        btnPause.onclick = null;
+        btnCancel.onclick = null;
         modal.classList.add("hidden");
         resolve(result);
       }
 
-      btnAccept.onclick = () => cleanup({ action: "accept" });
-      btnSkip.onclick = () =>
-        cleanup({ action: "skip", excludeAfterSkip: chkExclude.checked });
+      btnPause.onclick = () => {
+        if (!isPaused) {
+          // Bấm lần 1: Tạm dừng đếm ngược để MC kiểm tra
+          isPaused = true;
+          countdownEl.textContent = i18n.t("winner_paused");
+          btnPause.textContent = i18n.t("btn_winner_resume");
+          btnPause.className = "btn btn-gold";
+        } else {
+          // Bấm lần 2: Xác nhận có mặt và đi tiếp ngay
+          cleanup("accept");
+        }
+      };
+
+      btnCancel.onclick = () => cleanup("cancel");
     });
   }
 
