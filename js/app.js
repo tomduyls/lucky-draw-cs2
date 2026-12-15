@@ -459,22 +459,26 @@
       window.location.origin + window.location.pathname + "?mode=checkin";
     document.getElementById("direct-checkin-link").href = checkinUrl;
 
+    const wxAppId = cfg.wechat && (cfg.wechat.appId || cfg.wechat.appID);
     let qrTargetUrl = checkinUrl;
+
     if (
       cfg.wechat &&
       cfg.wechat.enabled &&
-      cfg.wechat.appId &&
-      cfg.wechat.appId !== "wx81cff406b03f0ca7"
+      wxAppId &&
+      wxAppId !== "DAN_APPID_SANDBOX_VAO_DAY"
     ) {
       const redirectUri = encodeURIComponent(checkinUrl);
       qrTargetUrl =
         `https://open.weixin.qq.com/connect/oauth2/authorize` +
-        `?appid=${cfg.wechat.appId}` +
+        `?appid=${wxAppId.trim()}` +
         `&redirect_uri=${redirectUri}` +
         `&response_type=code` +
         `&scope=snsapi_userinfo` +
         `&state=checkin#wechat_redirect`;
     }
+
+    console.log("QR URL:", qrTargetUrl);
 
     new QRCode(document.getElementById("qrcode-box"), {
       text: qrTargetUrl,
@@ -482,7 +486,7 @@
       height: 210,
       colorDark: "#0b0f19",
       colorLight: "#ffffff",
-      correctLevel: QRCode.CorrectLevel.M,
+      correctLevel: QRCode.CorrectLevel.L,
     });
 
     // 2. Khởi chạy Canvas bóng vật lý
