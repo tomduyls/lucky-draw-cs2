@@ -1,14 +1,14 @@
 window.APP_CONFIG = {
   // Dán cấu hình Firebase của bạn vào đây để chạy Realtime trên nhiều điện thoại WeChat
   firebaseConfig: {
-    apiKey: "YOUR_API_KEY",
-    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-    databaseURL:
-      "https://YOUR_PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "YOUR_PROJECT_ID",
-    storageBucket: "YOUR_PROJECT_ID.appspot.com",
-    messagingSenderId: "YOUR_SENDER_ID",
-    appId: "YOUR_APP_ID",
+    apiKey: "AIzaSyAEuFhILPBDd5ugeUtSEBpFNuiAuxbXZjw",
+    authDomain: "lucky-draw-haitong.firebaseapp.com",
+    databaseURL: "https://lucky-draw-haitong-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "lucky-draw-haitong",
+    storageBucket: "lucky-draw-haitong.firebasestorage.app",
+    messagingSenderId: "156658466221",
+    appId: "1:156658466221:web:d61bd49b86d3d8c3be7524",
+    measurementId: "G-N13LDMMEFR"
   },
 
   roomId: "gala_event_2026",
