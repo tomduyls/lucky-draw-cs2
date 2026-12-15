@@ -14,6 +14,13 @@ window.APP_CONFIG = {
 
   roomId: "gala_event_2026",
 
+  // Cấu hình lấy Avatar & Tên thật qua WeChat Sandbox + Cloudflare Worker
+  wechat: {
+    enabled: true, // Đổi thành false nếu muốn quay lại kiểu nhập tay thủ công
+    appId: "DAN_APPID_SANDBOX_VAO_DAY",
+    workerUrl: "https://wechat-lucky-proxy.<subdomain>.workers.dev",
+  },
+
   // Cơ cấu giải thưởng song ngữ (Giải 3 -> Giải 2 -> Giải Nhất)
   prizes: [
     {

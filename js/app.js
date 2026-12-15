@@ -13,11 +13,11 @@
       : null;
 
   const state = {
-    participants: [],
-    excludedIds: new Set(),
+    participants: [], // Toàn bộ người đã quét QR
+    excludedIds: new Set(), // Đã trúng giải HOẶC đã nhường giải -> lọc khỏi pool
     winners: { third: [], second: [], first: [] },
     whitelist: [...cfg.defaultWhitelist],
-    currentPrizeIndex: 0,
+    currentPrizeIndex: 0, // 0: Giải 3, 1: Giải 2, 2: Giải 1
     isSpinning: false,
     checkinOpen: true,
   };
@@ -64,6 +64,15 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function normalizeName(name) {
     return (name || "").trim().toLowerCase().replace(/\s+/g, " ");
   }
@@ -97,7 +106,88 @@
     const form = document.getElementById("checkin-form");
     const closedMsg = document.getElementById("checkin-closed-msg");
     const successBox = document.getElementById("checkin-success");
+    const successText = document.getElementById("checkin-success-text");
+    const loadingBox = document.getElementById("wechat-loading-box");
+    const noticeBox = document.getElementById("wechat-notice-box");
 
+    const DEVICE_ID_KEY = "lucky_draw_device_id";
+    const CHECKIN_RECORD_KEY = `lucky_draw_checked_${cfg.roomId}`;
+    const urlParams = new URLSearchParams(window.location.search);
+    const wechatCode = urlParams.get("code");
+
+    // Tạo và lưu cố định 1 mã thiết bị duy nhất cho máy này
+    function getDeviceId() {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id) {
+        id = "dev_" + Date.now() + "_" + randomInt(999999);
+        localStorage.setItem(DEVICE_ID_KEY, id);
+      }
+      return id;
+    }
+
+    function showAlreadyCheckedIn(record, isRevisit) {
+      form.classList.add("hidden");
+      closedMsg.classList.add("hidden");
+      if (loadingBox) loadingBox.classList.add("hidden");
+      if (noticeBox) noticeBox.classList.add("hidden");
+      successBox.classList.remove("hidden");
+
+      document.getElementById("success-avatar").src = record.avatar;
+      document.getElementById("success-name").textContent = record.name;
+
+      const msgKey = isRevisit ? "checkin_already_done" : "checkin_success_msg";
+      if (successText) {
+        successText.dataset.i18n = msgKey;
+        successText.textContent = i18n.t(msgKey);
+      }
+    }
+
+    function showNotice(i18nKey) {
+      if (!noticeBox) return;
+      noticeBox.dataset.i18n = i18nKey;
+      noticeBox.textContent = i18n.t(i18nKey);
+      noticeBox.classList.remove("hidden");
+    }
+
+    // Kiểm tra xem thiết bị này đã check-in ở phòng hiện tại chưa
+    async function checkPreviousSubmission() {
+      const raw = localStorage.getItem(CHECKIN_RECORD_KEY);
+      if (!raw) return false;
+
+      let saved = null;
+      try {
+        saved = JSON.parse(raw);
+      } catch {
+        localStorage.removeItem(CHECKIN_RECORD_KEY);
+        return false;
+      }
+
+      if (useFirebase) {
+        // Nếu Host đã Reset sự kiện trên Firebase -> tự mở khóa cho thiết bị quét lại
+        const snap = await roomRef(`participants/${saved.id}`).once("value");
+        if (snap.exists()) {
+          showAlreadyCheckedIn(snap.val(), true);
+          return true;
+        } else {
+          localStorage.removeItem(CHECKIN_RECORD_KEY);
+          return false;
+        }
+      } else {
+        const list = JSON.parse(
+          localStorage.getItem("demo_participants") || "[]",
+        );
+        const found = list.find((p) => p.id === saved.id);
+        if (found) {
+          showAlreadyCheckedIn(found, true);
+          return true;
+        } else {
+          localStorage.removeItem(CHECKIN_RECORD_KEY);
+          return false;
+        }
+      }
+    }
+
+    // Khởi tạo avatar mặc định và danh sách chọn nhanh (dự phòng khi nhập tay)
     let selectedAvatar = cfg.presetAvatars[randomInt(cfg.presetAvatars.length)];
     previewImg.src = selectedAvatar;
 
@@ -116,6 +206,7 @@
       presetContainer.appendChild(img);
     });
 
+    // Nén ảnh chụp/tải từ điện thoại xuống 128x128 JPEG (~6KB)
     fileInput.addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -144,25 +235,141 @@
     });
 
     function applyCheckinStatus(isOpen) {
+      if (!successBox.classList.contains("hidden")) return;
       if (!isOpen) {
         closedMsg.classList.remove("hidden");
         form.classList.add("hidden");
-      } else if (successBox.classList.contains("hidden")) {
+      } else {
         closedMsg.classList.add("hidden");
         form.classList.remove("hidden");
       }
     }
 
-    if (useFirebase) {
-      roomRef("status").on("value", (snap) => {
-        applyCheckinStatus(snap.val() !== "closed");
-      });
-    } else if (localChannel) {
-      localChannel.onmessage = (e) => {
-        if (e.data.type === "STATUS") applyCheckinStatus(e.data.open);
-      };
+    function listenRoomStatus() {
+      if (useFirebase) {
+        roomRef("status").on("value", (snap) => {
+          applyCheckinStatus(snap.val() !== "closed");
+        });
+      } else if (localChannel) {
+        localChannel.onmessage = (e) => {
+          if (e.data.type === "STATUS") applyCheckinStatus(e.data.open);
+        };
+      }
     }
 
+    // Xử lý lấy Avatar & Tên thật từ WeChat thông qua Cloudflare Worker
+    async function handleWeChatOAuth(code) {
+      form.classList.add("hidden");
+      if (loadingBox) loadingBox.classList.remove("hidden");
+
+      // Xóa tham số code trên thanh địa chỉ để tránh lỗi nếu user tải lại trang
+      window.history.replaceState(
+        {},
+        document.title,
+        window.location.pathname + "?mode=checkin",
+      );
+
+      try {
+        if (useFirebase) {
+          const statusSnap = await roomRef("status").once("value");
+          if (statusSnap.val() === "closed") {
+            if (loadingBox) loadingBox.classList.add("hidden");
+            closedMsg.classList.remove("hidden");
+            return true;
+          }
+        }
+
+        const res = await fetch(
+          `${cfg.wechat.workerUrl}?code=${encodeURIComponent(code)}`,
+        );
+        const data = await res.json();
+
+        if (!data.ok || !data.openid) {
+          throw new Error(data.error || "OAuth failed");
+        }
+
+        // Nếu WeChat trả về chế độ trang tạm (Snapshot - avatar xám), hiện thông báo & mở form nhập tay dự phòng
+        if (data.isSnapshot) {
+          if (loadingBox) loadingBox.classList.add("hidden");
+          showNotice("wechat_snapshot_tip");
+          form.classList.remove("hidden");
+          listenRoomStatus();
+          return true;
+        }
+
+        const participant = {
+          id: data.openid, // Khóa cứng theo WeChat OpenID -> 1 nick WeChat chỉ quét được 1 lần
+          name: data.nickname,
+          avatar: data.avatar || selectedAvatar,
+          joinedAt: Date.now(),
+        };
+
+        if (useFirebase) {
+          const existing = await roomRef(`participants/${data.openid}`).once(
+            "value",
+          );
+          if (existing.exists()) {
+            localStorage.setItem(
+              CHECKIN_RECORD_KEY,
+              JSON.stringify(existing.val()),
+            );
+            showAlreadyCheckedIn(existing.val(), true);
+            return true;
+          }
+          await roomRef(`participants/${data.openid}`).set(participant);
+        } else {
+          const saved = JSON.parse(
+            localStorage.getItem("demo_participants") || "[]",
+          );
+          const existing = saved.find((p) => p.id === data.openid);
+          if (existing) {
+            localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(existing));
+            showAlreadyCheckedIn(existing, true);
+            return true;
+          }
+          saved.push(participant);
+          localStorage.setItem("demo_participants", JSON.stringify(saved));
+          if (localChannel)
+            localChannel.postMessage({ type: "JOIN", participant });
+        }
+
+        localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(participant));
+        showAlreadyCheckedIn(participant, false);
+        return true;
+      } catch (err) {
+        console.error("WeChat OAuth Error:", err);
+        if (loadingBox) loadingBox.classList.add("hidden");
+        showNotice("wechat_error");
+        form.classList.remove("hidden");
+        listenRoomStatus();
+        return false;
+      }
+    }
+
+    // Luồng khởi chạy trang Check-in
+    (async function bootCheckin() {
+      // Kiểm tra xem thiết bị này đã check-in rồi chưa (tiết kiệm lượt gọi Worker & giữ màn hình đã check-in)
+      const alreadyDone = await checkPreviousSubmission();
+      if (alreadyDone) {
+        if (wechatCode) {
+          window.history.replaceState(
+            {},
+            document.title,
+            window.location.pathname + "?mode=checkin",
+          );
+        }
+        return;
+      }
+
+      if (wechatCode && cfg.wechat && cfg.wechat.enabled) {
+        await handleWeChatOAuth(wechatCode);
+        return;
+      }
+
+      listenRoomStatus();
+    })();
+
+    // Gửi thông tin Check-in thủ công (dùng khi tắt WeChat OAuth hoặc khi dự phòng)
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const name = document.getElementById("input-name").value.trim();
@@ -172,8 +379,9 @@
       btn.disabled = true;
       btn.textContent = i18n.t("btn_joining");
 
+      const deviceId = getDeviceId();
       const participant = {
-        id: "u_" + Date.now() + "_" + randomInt(9999),
+        id: deviceId,
         name,
         avatar: selectedAvatar,
         joinedAt: Date.now(),
@@ -181,21 +389,36 @@
 
       try {
         if (useFirebase) {
-          await roomRef(`participants/${participant.id}`).set(participant);
+          const existing = await roomRef(`participants/${deviceId}`).once(
+            "value",
+          );
+          if (existing.exists()) {
+            localStorage.setItem(
+              CHECKIN_RECORD_KEY,
+              JSON.stringify(existing.val()),
+            );
+            showAlreadyCheckedIn(existing.val(), true);
+            return;
+          }
+          await roomRef(`participants/${deviceId}`).set(participant);
         } else {
           const saved = JSON.parse(
             localStorage.getItem("demo_participants") || "[]",
           );
+          const existing = saved.find((p) => p.id === deviceId);
+          if (existing) {
+            localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(existing));
+            showAlreadyCheckedIn(existing, true);
+            return;
+          }
           saved.push(participant);
           localStorage.setItem("demo_participants", JSON.stringify(saved));
           if (localChannel)
             localChannel.postMessage({ type: "JOIN", participant });
         }
 
-        form.classList.add("hidden");
-        successBox.classList.remove("hidden");
-        document.getElementById("success-avatar").src = selectedAvatar;
-        document.getElementById("success-name").textContent = name;
+        localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(participant));
+        showAlreadyCheckedIn(participant, false);
       } catch (err) {
         alert(i18n.t("alert_submit_error") + err.message);
       } finally {
@@ -203,14 +426,6 @@
         btn.textContent = i18n.t("btn_join");
       }
     });
-
-    document
-      .getElementById("btn-checkin-another")
-      .addEventListener("click", () => {
-        document.getElementById("input-name").value = "";
-        successBox.classList.add("hidden");
-        form.classList.remove("hidden");
-      });
   }
 
   // =========================================================================
@@ -231,11 +446,30 @@
     document.getElementById("host-app").classList.remove("hidden");
     updateConnectionBadge();
 
+    // 1. Tạo mã QR (tự động đi qua cổng WeChat OAuth nếu đã bật cfg.wechat.enabled)
     const checkinUrl =
       window.location.origin + window.location.pathname + "?mode=checkin";
     document.getElementById("direct-checkin-link").href = checkinUrl;
+
+    let qrTargetUrl = checkinUrl;
+    if (
+      cfg.wechat &&
+      cfg.wechat.enabled &&
+      cfg.wechat.appId &&
+      cfg.wechat.appId !== "DAN_APPID_SANDBOX_VAO_DAY"
+    ) {
+      const redirectUri = encodeURIComponent(checkinUrl);
+      qrTargetUrl =
+        `https://open.weixin.qq.com/connect/oauth2/authorize` +
+        `?appid=${cfg.wechat.appId}` +
+        `&redirect_uri=${redirectUri}` +
+        `&response_type=code` +
+        `&scope=snsapi_userinfo` +
+        `&state=checkin#wechat_redirect`;
+    }
+
     new QRCode(document.getElementById("qrcode-box"), {
-      text: checkinUrl,
+      text: qrTargetUrl,
       width: 210,
       height: 210,
       colorDark: "#0b0f19",
@@ -243,9 +477,11 @@
       correctLevel: QRCode.CorrectLevel.M,
     });
 
+    // 2. Khởi chạy Canvas bóng vật lý
     physics = new BallPhysics(document.getElementById("physics-canvas"));
     physics.start();
 
+    // 3. Đồng bộ dữ liệu người tham gia Realtime
     if (useFirebase) {
       roomRef("status").set("open");
       roomRef("participants").on("child_added", (snap) => {
@@ -269,7 +505,6 @@
     updateStatsUI();
     updatePrizeStageUI();
 
-    // Cập nhật lại các chữ động khi đổi ngôn ngữ trên màn hình Host
     i18n.onChange(() => {
       updateConnectionBadge();
       updatePrizeStageUI();
@@ -541,12 +776,13 @@
       const container = document.getElementById(`winners-${prize.id}`);
       container.innerHTML = "";
       list.forEach((w, idx) => {
+        const safeName = escapeHtml(w.name);
         const item = document.createElement("div");
         item.className = "winner-item";
         item.innerHTML = `
-          <img src="${w.avatar}" alt="${w.name}" />
+          <img src="${w.avatar}" alt="${safeName}" />
           <div class="w-info">
-            <div class="w-name">${w.name}</div>
+            <div class="w-name">${safeName}</div>
             <div class="w-slot">${i18n.t("winner_slot", { slot: idx + 1 })}</div>
           </div>
         `;
@@ -633,11 +869,12 @@
 
       for (let i = 0; i < TOTAL_CARDS; i++) {
         const person = i === WIN_INDEX ? winner : pool[randomInt(pool.length)];
+        const safeName = escapeHtml(person.name);
         const card = document.createElement("div");
         card.className = `cs2-card ${prize.rarityClass}`;
         card.innerHTML = `
-          <img src="${person.avatar}" alt="${person.name}" />
-          <div class="card-name">${person.name}</div>
+          <img src="${person.avatar}" alt="${safeName}" />
+          <div class="card-name">${safeName}</div>
         `;
         strip.appendChild(card);
       }

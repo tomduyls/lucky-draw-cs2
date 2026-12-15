@@ -88,6 +88,11 @@ window.I18N = (function () {
         "Xóa toàn bộ người tham gia và kết quả quay để bắt đầu sự kiện mới?",
       alert_submit_error: "Lỗi kết nối, vui lòng thử lại: ",
       csv_header: "Giải thưởng,Suất,Họ và Tên",
+      wechat_loading: "⏳ Đang lấy Avatar & Tên từ WeChat...",
+      wechat_snapshot_tip:
+        "⚠️ WeChat đang ở chế độ xem nhanh nên chưa trả Avatar thật. Hãy bấm nút '使用完整服务' (Sử dụng đầy đủ dịch vụ) ở góc dưới bên phải màn hình, hoặc nhập tên trực tiếp bên dưới:",
+      wechat_error:
+        "⚠️ Không lấy được thông tin WeChat, bạn hãy nhập tên thủ công bên dưới:",
     },
 
     zh: {
@@ -170,6 +175,10 @@ window.I18N = (function () {
       confirm_reset: "确定清空所有参与人员和中奖记录，重新开始活动吗？",
       alert_submit_error: "连接失败，请重试：",
       csv_header: "奖项,名额序号,姓名",
+      wechat_loading: "⏳ 正在获取微信头像和昵称...",
+      wechat_snapshot_tip:
+        "⚠️ 当前为微信网页快照模式，无法获取真实头像。请点击右下角“使用完整服务”，或在下方手动填写：",
+      wechat_error: "⚠️ 获取微信信息失败，请在下方手动填写姓名参与：",
     },
   };
 
