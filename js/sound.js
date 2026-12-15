@@ -1,6 +1,7 @@
 window.SoundEngine = (function () {
   let ctx = null;
   let muted = false;
+  let lastJoinSoundAt = 0;
 
   function ensureContext() {
     if (!ctx) {
@@ -52,6 +53,9 @@ window.SoundEngine = (function () {
     },
     // Tiếng bóng rơi khi có người mới quét QR
     playJoin: () => {
+      const now = performance.now();
+      if (now - lastJoinSoundAt < 100) return; // Tối đa 10 tiếng/giây
+      lastJoinSoundAt = now;
       playTone(520, 0.12, "sine", 0.12, 880);
     },
     // Tiếng "tạch" đặc trưng khi từng thẻ đi qua vạch vàng CS2

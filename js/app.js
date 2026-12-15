@@ -13,10 +13,9 @@
       : null;
 
   const state = {
-    participants: [], // Toàn bộ người đã quét QR
-    excludedIds: new Set(), // Đã trúng giải HOẶC đã nhường giải -> lọc khỏi pool
+    participants: [],
+    excludedIds: new Set(), // Người đã trúng HOẶC vắng mặt/nhường giải -> không quay trúng lại
     winners: { third: [], second: [], first: [] },
-    whitelist: [...cfg.defaultWhitelist],
     currentPrizeIndex: 0, // 0: Giải 3, 1: Giải 2, 2: Giải 1
     isSpinning: false,
     checkinOpen: true,
@@ -64,26 +63,20 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  function escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  function normalizeName(name) {
-    return (name || "").trim().toLowerCase().replace(/\s+/g, " ");
-  }
-
-  function isWhitelisted(participant) {
-    const target = normalizeName(participant.name);
-    return state.whitelist.some((w) => normalizeName(w) === target);
-  }
-
   function getEligibleParticipants() {
     return state.participants.filter((p) => !state.excludedIds.has(p.id));
+  }
+
+  function findNextUnfinishedPrizeIndex(fromIndex) {
+    for (let i = fromIndex + 1; i < cfg.prizes.length; i++) {
+      const p = cfg.prizes[i];
+      if (state.winners[p.id].length < p.count) return i;
+    }
+    for (let i = 0; i < fromIndex; i++) {
+      const p = cfg.prizes[i];
+      if (state.winners[p.id].length < p.count) return i;
+    }
+    return -1;
   }
 
   function bindLanguageSwitchers() {
@@ -95,8 +88,18 @@
   }
 
   // =========================================================================
-  // PHẦN A: LOGIC TRANG CHECK-IN (MỞ TRÊN WECHAT ĐIỆN THOẠI)
+  // PHẦN A: LOGIC TRANG CHECK-IN (WECHAT OAUTH + KHÓA 1 LẦN/TÀI KHOẢN & THIẾT BỊ)
   // =========================================================================
+  function getOrCreateDeviceId() {
+    const DEVICE_KEY = "lucky_draw_device_id";
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      id = "dev_" + Date.now() + "_" + randomInt(1000000);
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  }
+
   function initCheckinPage() {
     document.getElementById("checkin-app").classList.remove("hidden");
 
@@ -110,22 +113,18 @@
     const loadingBox = document.getElementById("wechat-loading-box");
     const noticeBox = document.getElementById("wechat-notice-box");
 
-    const DEVICE_ID_KEY = "lucky_draw_device_id";
     const CHECKIN_RECORD_KEY = `lucky_draw_checked_${cfg.roomId}`;
+    const deviceId = getOrCreateDeviceId();
     const urlParams = new URLSearchParams(window.location.search);
     const wechatCode = urlParams.get("code");
 
-    // Tạo và lưu cố định 1 mã thiết bị duy nhất cho máy này
-    function getDeviceId() {
-      let id = localStorage.getItem(DEVICE_ID_KEY);
-      if (!id) {
-        id = "dev_" + Date.now() + "_" + randomInt(999999);
-        localStorage.setItem(DEVICE_ID_KEY, id);
-      }
-      return id;
-    }
+    let hasCheckedIn = false;
+    let isRoomOpen = true;
+    let selectedAvatar = cfg.presetAvatars[randomInt(cfg.presetAvatars.length)];
+    previewImg.src = selectedAvatar;
 
     function showAlreadyCheckedIn(record, isRevisit) {
+      hasCheckedIn = true;
       form.classList.add("hidden");
       closedMsg.classList.add("hidden");
       if (loadingBox) loadingBox.classList.add("hidden");
@@ -149,48 +148,83 @@
       noticeBox.classList.remove("hidden");
     }
 
-    // Kiểm tra xem thiết bị này đã check-in ở phòng hiện tại chưa
-    async function checkPreviousSubmission() {
-      const raw = localStorage.getItem(CHECKIN_RECORD_KEY);
-      if (!raw) return false;
+    function applyCheckinStatus(isOpen) {
+      isRoomOpen = isOpen;
+      if (hasCheckedIn) return;
+      if (!isOpen) {
+        closedMsg.classList.remove("hidden");
+        form.classList.add("hidden");
+      } else {
+        closedMsg.classList.add("hidden");
+        form.classList.remove("hidden");
+      }
+    }
 
+    function listenRoomStatus() {
+      if (useFirebase) {
+        roomRef("status").on("value", (snap) => {
+          applyCheckinStatus(snap.val() !== "closed");
+        });
+      } else if (localChannel) {
+        localChannel.onmessage = (e) => {
+          if (e.data.type === "STATUS") applyCheckinStatus(e.data.open);
+        };
+      }
+    }
+
+    // Kiểm tra thiết bị đã check-in ở phòng hiện tại chưa (đối chiếu Firebase để tự mở nếu Host Reset)
+    async function checkPreviousSubmission() {
       let saved = null;
-      try {
-        saved = JSON.parse(raw);
-      } catch {
-        localStorage.removeItem(CHECKIN_RECORD_KEY);
-        return false;
+      const raw = localStorage.getItem(CHECKIN_RECORD_KEY);
+      if (raw) {
+        try {
+          saved = JSON.parse(raw);
+        } catch (_) {
+          localStorage.removeItem(CHECKIN_RECORD_KEY);
+        }
       }
 
+      // Ẩn tạm form để tránh nháy màn hình nếu localStorage đã có bản ghi
+      if (saved && saved.id) {
+        form.classList.add("hidden");
+      }
+
+      const checkId = (saved && saved.id) || deviceId;
+
       if (useFirebase) {
-        // Nếu Host đã Reset sự kiện trên Firebase -> tự mở khóa cho thiết bị quét lại
-        const snap = await roomRef(`participants/${saved.id}`).once("value");
-        if (snap.exists()) {
-          showAlreadyCheckedIn(snap.val(), true);
-          return true;
-        } else {
-          localStorage.removeItem(CHECKIN_RECORD_KEY);
-          return false;
+        try {
+          const snap = await roomRef(`participants/${checkId}`).once("value");
+          if (snap.exists()) {
+            const data = snap.val();
+            localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(data));
+            showAlreadyCheckedIn(data, true);
+            return true;
+          } else if (saved) {
+            localStorage.removeItem(CHECKIN_RECORD_KEY);
+            hasCheckedIn = false;
+          }
+        } catch (err) {
+          console.error("Verify checkin error:", err);
         }
+        return false;
       } else {
         const list = JSON.parse(
           localStorage.getItem("demo_participants") || "[]",
         );
-        const found = list.find((p) => p.id === saved.id);
+        const found = list.find((p) => p.id === checkId);
         if (found) {
+          localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(found));
           showAlreadyCheckedIn(found, true);
           return true;
-        } else {
+        } else if (saved) {
           localStorage.removeItem(CHECKIN_RECORD_KEY);
-          return false;
+          hasCheckedIn = false;
         }
+        return false;
       }
     }
 
-    // Khởi tạo avatar mặc định và danh sách chọn nhanh (dự phòng khi nhập tay)
-    let selectedAvatar = cfg.presetAvatars[randomInt(cfg.presetAvatars.length)];
-    previewImg.src = selectedAvatar;
-
+    // Hiển thị các avatar mặc định (dự phòng khi nhập tay)
     cfg.presetAvatars.forEach((url) => {
       const img = document.createElement("img");
       img.src = url;
@@ -234,35 +268,12 @@
       reader.readAsDataURL(file);
     });
 
-    function applyCheckinStatus(isOpen) {
-      if (!successBox.classList.contains("hidden")) return;
-      if (!isOpen) {
-        closedMsg.classList.remove("hidden");
-        form.classList.add("hidden");
-      } else {
-        closedMsg.classList.add("hidden");
-        form.classList.remove("hidden");
-      }
-    }
-
-    function listenRoomStatus() {
-      if (useFirebase) {
-        roomRef("status").on("value", (snap) => {
-          applyCheckinStatus(snap.val() !== "closed");
-        });
-      } else if (localChannel) {
-        localChannel.onmessage = (e) => {
-          if (e.data.type === "STATUS") applyCheckinStatus(e.data.open);
-        };
-      }
-    }
-
     // Xử lý lấy Avatar & Tên thật từ WeChat thông qua Cloudflare Worker
     async function handleWeChatOAuth(code) {
       form.classList.add("hidden");
       if (loadingBox) loadingBox.classList.remove("hidden");
 
-      // Xóa tham số code trên thanh địa chỉ để tránh lỗi nếu user tải lại trang
+      // Xóa tham số code trên URL tránh lỗi nếu user tải lại trang
       window.history.replaceState(
         {},
         document.title,
@@ -290,7 +301,7 @@
           );
         }
 
-        // Nếu WeChat trả về chế độ trang tạm (Snapshot - avatar xám), hiện thông báo & mở form nhập tay dự phòng
+        // Nếu WeChat trả về trang tạm (Snapshot - avatar xám), hiện thông báo & mở form nhập tay dự phòng
         if (data.isSnapshot) {
           if (loadingBox) loadingBox.classList.add("hidden");
           showNotice("wechat_snapshot_tip");
@@ -331,8 +342,9 @@
           }
           saved.push(participant);
           localStorage.setItem("demo_participants", JSON.stringify(saved));
-          if (localChannel)
+          if (localChannel) {
             localChannel.postMessage({ type: "JOIN", participant });
+          }
         }
 
         localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(participant));
@@ -356,7 +368,6 @@
 
     // Luồng khởi chạy trang Check-in
     (async function bootCheckin() {
-      // Kiểm tra xem thiết bị này đã check-in rồi chưa (tiết kiệm lượt gọi Worker & giữ màn hình đã check-in)
       const alreadyDone = await checkPreviousSubmission();
       if (alreadyDone) {
         if (wechatCode) {
@@ -374,12 +385,15 @@
         return;
       }
 
+      form.classList.remove("hidden");
       listenRoomStatus();
     })();
 
-    // Gửi thông tin Check-in thủ công (dùng khi tắt WeChat OAuth hoặc khi dự phòng)
+    // Gửi thông tin Check-in thủ công (khóa 1 lần/thiết bị khi tắt OAuth hoặc dùng dự phòng)
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (hasCheckedIn || !isRoomOpen) return;
+
       const name = document.getElementById("input-name").value.trim();
       if (!name) return;
 
@@ -387,7 +401,6 @@
       btn.disabled = true;
       btn.textContent = i18n.t("btn_joining");
 
-      const deviceId = getDeviceId();
       const participant = {
         id: deviceId,
         name,
@@ -421,8 +434,9 @@
           }
           saved.push(participant);
           localStorage.setItem("demo_participants", JSON.stringify(saved));
-          if (localChannel)
+          if (localChannel) {
             localChannel.postMessage({ type: "JOIN", participant });
+          }
         }
 
         localStorage.setItem(CHECKIN_RECORD_KEY, JSON.stringify(participant));
@@ -507,8 +521,9 @@
       saved.forEach((p) => addParticipantToHost(p, false));
       if (localChannel) {
         localChannel.onmessage = (e) => {
-          if (e.data.type === "JOIN")
+          if (e.data.type === "JOIN") {
             addParticipantToHost(e.data.participant, true);
+          }
         };
       }
     }
@@ -520,11 +535,6 @@
     i18n.onChange(() => {
       updateConnectionBadge();
       updatePrizeStageUI();
-      if (
-        !document.getElementById("modal-settings").classList.contains("hidden")
-      ) {
-        renderSettingsModal();
-      }
     });
   }
 
@@ -543,6 +553,19 @@
       getEligibleParticipants().length;
   }
 
+  function resetStripPlaceholder() {
+    const strip = document.getElementById("cs2-strip");
+    strip.innerHTML = `<div class="cs2-placeholder" data-i18n="cs2_ready_next">${i18n.t("cs2_ready_next")}</div>`;
+    strip.style.transform = "translateX(0px)";
+  }
+
+  function switchToPrize(index) {
+    if (state.isSpinning || index < 0 || index >= cfg.prizes.length) return;
+    state.currentPrizeIndex = index;
+    resetStripPlaceholder();
+    updatePrizeStageUI();
+  }
+
   // ==================== CÁC SỰ KIỆN NÚT BẤM HOST ====================
   function bindHostEvents() {
     document.getElementById("btn-sound").addEventListener("click", (e) => {
@@ -550,7 +573,6 @@
       e.target.textContent = muted ? "🔇" : "🔊";
     });
 
-    // Nút thêm 20 người mẫu song ngữ Việt - Trung để Test
     document.getElementById("btn-add-demo").addEventListener("click", () => {
       SoundEngine.init();
       const sampleNames = [
@@ -587,7 +609,7 @@
               cfg.presetAvatars[(baseIndex + idx) % cfg.presetAvatars.length],
           };
           addParticipantToHost(p, true);
-        }, idx * 120);
+        }, idx * 80);
       });
     });
 
@@ -616,20 +638,22 @@
         physics.start();
       });
 
+    // Cho phép bấm trực tiếp vào thanh Giải Ba / Giải Nhì / Giải Nhất để chuyển qua lại khi cần
+    document.querySelectorAll(".prize-stepper .step").forEach((el) => {
+      el.addEventListener("click", () => {
+        const idx = parseInt(el.dataset.step, 10);
+        if (!isNaN(idx)) switchToPrize(idx);
+      });
+    });
+
     document.getElementById("btn-start-spin").addEventListener("click", () => {
       SoundEngine.init();
       runCurrentPrizeBatch();
     });
 
-    document.getElementById("btn-next-prize").addEventListener("click", () => {
-      if (state.currentPrizeIndex < cfg.prizes.length - 1) {
-        state.currentPrizeIndex++;
-        document.getElementById("cs2-strip").innerHTML =
-          `<div class="cs2-placeholder" data-i18n="cs2_ready_next">${i18n.t("cs2_ready_next")}</div>`;
-        document.getElementById("cs2-strip").style.transform =
-          "translateX(0px)";
-        updatePrizeStageUI();
-      }
+    document.getElementById("btn-next-prize").addEventListener("click", (e) => {
+      const targetIdx = parseInt(e.currentTarget.dataset.targetIndex, 10);
+      if (!isNaN(targetIdx)) switchToPrize(targetIdx);
     });
 
     document
@@ -638,24 +662,12 @@
 
     const settingsModal = document.getElementById("modal-settings");
     document.getElementById("btn-settings").addEventListener("click", () => {
-      renderSettingsModal();
       settingsModal.classList.remove("hidden");
     });
 
     document
       .getElementById("btn-close-settings")
       .addEventListener("click", () => {
-        settingsModal.classList.add("hidden");
-      });
-
-    document
-      .getElementById("btn-save-settings")
-      .addEventListener("click", () => {
-        const raw = document.getElementById("whitelist-textarea").value;
-        state.whitelist = raw
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean);
         settingsModal.classList.add("hidden");
       });
 
@@ -689,44 +701,34 @@
     }
   }
 
-  function renderSettingsModal() {
-    const textarea = document.getElementById("whitelist-textarea");
-    textarea.value = state.whitelist.join("\n");
+  // ==================== XÓA NGƯỜI TRÚNG SAU KHI QUAY & QUAY BÙ ====================
+  function removeWinner(prizeId, winnerId) {
+    if (state.isSpinning) return;
+    const prizeIndex = cfg.prizes.findIndex((p) => p.id === prizeId);
+    if (prizeIndex === -1) return;
 
-    const chipContainer = document.getElementById("participant-wl-list");
-    chipContainer.innerHTML = "";
+    const prize = cfg.prizes[prizeIndex];
+    const list = state.winners[prizeId];
+    const targetIdx = list.findIndex((w) => w.id === winnerId);
+    if (targetIdx === -1) return;
 
-    if (state.participants.length === 0) {
-      chipContainer.innerHTML = `<span class="small-hint">${i18n.t("wl_empty_participants")}</span>`;
-      return;
-    }
+    const target = list[targetIdx];
+    const ok = confirm(
+      i18n.t("confirm_remove_winner", {
+        name: target.name,
+        prize: getPrizeName(prize),
+      }),
+    );
+    if (!ok) return;
 
-    state.participants.forEach((p) => {
-      const chip = document.createElement("span");
-      const inWL = isWhitelisted(p);
-      chip.className = "wl-chip" + (inWL ? " selected" : "");
-      chip.textContent = (inWL ? "⭐ " : "") + p.name;
-      chip.onclick = () => {
-        const lines = textarea.value
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        const idx = lines.findIndex(
-          (l) => normalizeName(l) === normalizeName(p.name),
-        );
-        if (idx >= 0) {
-          lines.splice(idx, 1);
-          chip.classList.remove("selected");
-          chip.textContent = p.name;
-        } else {
-          lines.push(p.name);
-          chip.classList.add("selected");
-          chip.textContent = "⭐ " + p.name;
-        }
-        textarea.value = lines.join("\n");
-      };
-      chipContainer.appendChild(chip);
-    });
+    // Xóa khỏi bảng trúng giải (vẫn giữ trong excludedIds để không bị bốc trúng lại)
+    list.splice(targetIdx, 1);
+
+    // Chuyển ngay về hạng giải vừa bị thiếu suất để bấm Quay bù 1 chạm
+    state.currentPrizeIndex = prizeIndex;
+    resetStripPlaceholder();
+    updateStatsUI();
+    updatePrizeStageUI();
   }
 
   // ==================== CẬP NHẬT GIAO DIỆN GIẢI THƯỞNG ====================
@@ -744,33 +746,51 @@
     );
 
     document.querySelectorAll(".prize-stepper .step").forEach((el, idx) => {
+      const p = cfg.prizes[idx];
+      const isFull = state.winners[p.id].length >= p.count;
       el.classList.remove("active", "done");
-      if (idx < state.currentPrizeIndex) el.classList.add("done");
-      else if (idx === state.currentPrizeIndex) {
-        el.classList.add(remaining === 0 ? "done" : "active");
+      if (idx === state.currentPrizeIndex) {
+        el.classList.add(isFull ? "done" : "active");
+      } else if (isFull) {
+        el.classList.add("done");
       }
     });
 
     const btnSpin = document.getElementById("btn-start-spin");
     const btnNext = document.getElementById("btn-next-prize");
     const btnExport = document.getElementById("btn-export-csv");
+    const nextUnfinished = findNextUnfinishedPrizeIndex(
+      state.currentPrizeIndex,
+    );
 
     if (remaining > 0) {
       btnSpin.classList.remove("hidden");
       btnSpin.disabled = state.isSpinning;
-      btnSpin.textContent = state.isSpinning
-        ? i18n.t("btn_spin_running", { prize: prizeName })
-        : i18n.t("btn_spin_idle", { prize: prizeName, count: remaining });
+      if (state.isSpinning) {
+        btnSpin.textContent = i18n.t("btn_spin_running", { prize: prizeName });
+      } else if (remaining === 1) {
+        btnSpin.textContent = i18n.t("btn_spin_single", { prize: prizeName });
+      } else {
+        btnSpin.textContent = i18n.t("btn_spin_idle", {
+          prize: prizeName,
+          count: remaining,
+        });
+      }
       btnNext.classList.add("hidden");
+      btnExport.classList.add("hidden");
     } else {
       btnSpin.classList.add("hidden");
-      if (state.currentPrizeIndex < cfg.prizes.length - 1) {
-        const nextPrize = cfg.prizes[state.currentPrizeIndex + 1];
+      if (nextUnfinished !== -1) {
+        const nextPrize = cfg.prizes[nextUnfinished];
+        const nextRemaining =
+          nextPrize.count - state.winners[nextPrize.id].length;
+        btnNext.dataset.targetIndex = String(nextUnfinished);
         btnNext.textContent = i18n.t("btn_next_prize", {
           prize: getPrizeName(nextPrize),
-          count: nextPrize.count,
+          count: nextRemaining,
         });
         btnNext.classList.remove("hidden");
+        btnExport.classList.add("hidden");
       } else {
         btnNext.classList.add("hidden");
         btnExport.classList.remove("hidden");
@@ -787,23 +807,46 @@
         `(${list.length}/${prize.count})`;
       const container = document.getElementById(`winners-${prize.id}`);
       container.innerHTML = "";
+
       list.forEach((w, idx) => {
-        const safeName = escapeHtml(w.name);
         const item = document.createElement("div");
         item.className = "winner-item";
-        item.innerHTML = `
-          <img src="${w.avatar}" alt="${safeName}" />
-          <div class="w-info">
-            <div class="w-name">${safeName}</div>
-            <div class="w-slot">${i18n.t("winner_slot", { slot: idx + 1 })}</div>
-          </div>
-        `;
+
+        const img = document.createElement("img");
+        img.src = w.avatar;
+        img.alt = w.name;
+
+        const info = document.createElement("div");
+        info.className = "w-info";
+
+        const nameEl = document.createElement("div");
+        nameEl.className = "w-name";
+        nameEl.textContent = w.name;
+
+        const slotEl = document.createElement("div");
+        slotEl.className = "w-slot";
+        slotEl.textContent = i18n.t("winner_slot", { slot: idx + 1 });
+
+        info.appendChild(nameEl);
+        info.appendChild(slotEl);
+
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "btn-remove-winner";
+        removeBtn.textContent = "✕";
+        removeBtn.title = i18n.t("btn_remove_winner_title");
+        removeBtn.disabled = state.isSpinning;
+        removeBtn.addEventListener("click", () => removeWinner(prize.id, w.id));
+
+        item.appendChild(img);
+        item.appendChild(info);
+        item.appendChild(removeBtn);
         container.appendChild(item);
       });
     });
   }
 
-  // ==================== LOGIC QUAY CS2 LIÊN TỤC & WHITELIST ====================
+  // ==================== LOGIC QUAY CS2 LIÊN TỤC ====================
   async function runCurrentPrizeBatch() {
     if (state.isSpinning) return;
     const prize = cfg.prizes[state.currentPrizeIndex];
@@ -827,28 +870,26 @@
 
       const winner = await spinCS2Case(pool, prize);
 
-      if (isWhitelisted(winner)) {
-        SoundEngine.playWhitelistAlert();
-        const decision = await askWhitelistDecision(winner, prize, slotNumber);
+      SoundEngine.playWin(state.currentPrizeIndex);
+      fireConfetti(state.currentPrizeIndex);
 
-        if (decision.action === "accept") {
-          confirmWinner(winner, prize);
-          fireConfetti(state.currentPrizeIndex);
-          await sleep(1000);
-        } else {
-          if (decision.excludeAfterSkip) {
-            state.excludedIds.add(winner.id);
-            updateStatsUI();
-          }
-          await sleep(450);
-          continue;
-        }
-      } else {
-        SoundEngine.playWin(state.currentPrizeIndex);
-        confirmWinner(winner, prize);
-        fireConfetti(state.currentPrizeIndex);
-        await showAutoWinnerBanner(winner, prize, slotNumber, 2400);
+      // Hiện popup công bố có nút Tạm dừng & Hủy suất ngay lập tức
+      const decision = await showWinnerBannerWithActions(
+        winner,
+        prize,
+        slotNumber,
+        3,
+      );
+
+      if (decision === "cancel") {
+        // Người trúng vắng mặt / nhường giải -> loại khỏi pool và quay lại đúng suất này
+        state.excludedIds.add(winner.id);
+        updateStatsUI();
+        await sleep(350);
+        continue;
       }
+
+      confirmWinner(winner, prize);
     }
 
     state.isSpinning = false;
@@ -863,6 +904,101 @@
     renderWinnersBoard();
   }
 
+  // ==================== DỰNG BĂNG CHUYỀN CÔNG BẰNG KHÔNG LẶP ====================
+  function shuffleArray(arr) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1);
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function buildFairStrip(pool, winner, totalCards, winIndex) {
+    const n = pool.length;
+    if (n === 1) {
+      return Array.from({ length: totalCards }, () => pool[0]);
+    }
+
+    if (n >= totalCards) {
+      const others = shuffleArray(pool.filter((p) => p.id !== winner.id));
+      const strip = others.slice(0, totalCards - 1);
+      strip.splice(winIndex, 0, winner);
+      return strip;
+    }
+
+    if (n <= 3) {
+      const others = shuffleArray(pool.filter((p) => p.id !== winner.id));
+      const pattern = [winner, ...others];
+      return Array.from({ length: totalCards }, (_, i) => {
+        const offset = (((i - winIndex) % n) + n) % n;
+        return pattern[offset];
+      });
+    }
+
+    const minGap = n - 2;
+    const strip = [];
+    let bag = shuffleArray(pool);
+    let skipWinnerNextBag = false;
+
+    for (let idx = 0; idx < totalCards; idx++) {
+      if (idx === winIndex) {
+        strip.push(winner);
+        const wIdx = bag.findIndex((p) => p.id === winner.id);
+        if (wIdx !== -1) {
+          bag.splice(wIdx, 1);
+        } else {
+          skipWinnerNextBag = true;
+        }
+        continue;
+      }
+
+      const inWinnerGuardZone = idx >= winIndex - minGap && idx < winIndex;
+      const recentIds = new Set(
+        strip.slice(Math.max(0, idx - minGap)).map((p) => p.id),
+      );
+
+      let pickIdx = bag.findIndex(
+        (p) =>
+          !recentIds.has(p.id) && !(inWinnerGuardZone && p.id === winner.id),
+      );
+
+      if (pickIdx === -1) {
+        const existingIds = new Set(bag.map((p) => p.id));
+        const nextPool = pool.filter(
+          (p) =>
+            !existingIds.has(p.id) &&
+            !(skipWinnerNextBag && p.id === winner.id),
+        );
+        skipWinnerNextBag = false;
+        bag = [...bag, ...shuffleArray(nextPool)];
+
+        pickIdx = bag.findIndex(
+          (p) =>
+            !recentIds.has(p.id) && !(inWinnerGuardZone && p.id === winner.id),
+        );
+      }
+
+      if (pickIdx === -1) {
+        pickIdx = bag.findIndex(
+          (p) => !(inWinnerGuardZone && p.id === winner.id),
+        );
+        if (pickIdx === -1) pickIdx = 0;
+      }
+
+      strip.push(bag.splice(pickIdx, 1)[0]);
+
+      if (bag.length === 0) {
+        bag = shuffleArray(
+          skipWinnerNextBag ? pool.filter((p) => p.id !== winner.id) : pool,
+        );
+        skipWinnerNextBag = false;
+      }
+    }
+
+    return strip;
+  }
+
   function spinCS2Case(pool, prize) {
     return new Promise((resolve) => {
       const viewport = document.getElementById("cs2-viewport");
@@ -875,21 +1011,24 @@
       const WIN_INDEX = 54;
 
       const winner = pool[randomInt(pool.length)];
+      const cardsData = buildFairStrip(pool, winner, TOTAL_CARDS, WIN_INDEX);
 
       strip.innerHTML = "";
       strip.style.transform = "translateX(0px)";
 
-      for (let i = 0; i < TOTAL_CARDS; i++) {
-        const person = i === WIN_INDEX ? winner : pool[randomInt(pool.length)];
-        const safeName = escapeHtml(person.name);
+      cardsData.forEach((person) => {
         const card = document.createElement("div");
         card.className = `cs2-card ${prize.rarityClass}`;
-        card.innerHTML = `
-          <img src="${person.avatar}" alt="${safeName}" />
-          <div class="card-name">${safeName}</div>
-        `;
+        const img = document.createElement("img");
+        img.src = person.avatar;
+        img.alt = person.name;
+        const nameDiv = document.createElement("div");
+        nameDiv.className = "card-name";
+        nameDiv.textContent = person.name;
+        card.appendChild(img);
+        card.appendChild(nameDiv);
         strip.appendChild(card);
-      }
+      });
 
       const viewportCenter = viewport.clientWidth / 2;
       const randomJitter = (Math.random() - 0.5) * (CARD_WIDTH * 0.68);
@@ -925,10 +1064,19 @@
     });
   }
 
-  // ==================== MODAL CÔNG BỐ & XỬ LÝ WHITELIST ====================
-  function showAutoWinnerBanner(winner, prize, slotNumber, durationMs) {
+  // ==================== POPUP CÔNG BỐ CÓ TẠM DỪNG & HỦY SUẤT ====================
+  function showWinnerBannerWithActions(
+    winner,
+    prize,
+    slotNumber,
+    autoSeconds = 3,
+  ) {
     return new Promise((resolve) => {
       const modal = document.getElementById("modal-winner");
+      const countdownEl = document.getElementById("winner-countdown-text");
+      const btnPause = document.getElementById("btn-winner-pause");
+      const btnCancel = document.getElementById("btn-winner-cancel");
+
       document.getElementById("modal-winner-badge").textContent = i18n.t(
         "modal_badge_win",
         { prize: getPrizeName(prize), slot: slotNumber },
@@ -937,46 +1085,53 @@
       document.getElementById("modal-winner-name").textContent = winner.name;
       document.getElementById("modal-winner-prize").textContent =
         i18n.t("modal_win_sub");
-      document.getElementById("whitelist-controls").classList.add("hidden");
+
+      let secondsLeft = autoSeconds;
+      let isPaused = false;
+      let finished = false;
+
+      btnPause.textContent = i18n.t("btn_winner_pause");
+      btnPause.className = "btn btn-secondary";
+      countdownEl.textContent = i18n.t("winner_countdown", {
+        sec: secondsLeft,
+      });
 
       modal.classList.remove("hidden");
-      setTimeout(() => {
-        modal.classList.add("hidden");
-        resolve();
-      }, durationMs);
-    });
-  }
 
-  function askWhitelistDecision(winner, prize, slotNumber) {
-    return new Promise((resolve) => {
-      const modal = document.getElementById("modal-winner");
-      const wlBox = document.getElementById("whitelist-controls");
-
-      document.getElementById("modal-winner-badge").textContent = i18n.t(
-        "modal_badge_wl",
-        { prize: getPrizeName(prize), slot: slotNumber },
-      );
-      document.getElementById("modal-winner-avatar").src = winner.avatar;
-      document.getElementById("modal-winner-name").textContent = winner.name;
-      document.getElementById("modal-winner-prize").textContent =
-        i18n.t("modal_wl_sub");
-      wlBox.classList.remove("hidden");
-      modal.classList.remove("hidden");
-
-      const btnAccept = document.getElementById("btn-wl-accept");
-      const btnSkip = document.getElementById("btn-wl-skip");
-      const chkExclude = document.getElementById("wl-exclude-after-skip");
+      const timer = setInterval(() => {
+        if (isPaused || finished) return;
+        secondsLeft -= 1;
+        if (secondsLeft <= 0) {
+          cleanup("accept");
+        } else {
+          countdownEl.textContent = i18n.t("winner_countdown", {
+            sec: secondsLeft,
+          });
+        }
+      }, 1000);
 
       function cleanup(result) {
-        btnAccept.onclick = null;
-        btnSkip.onclick = null;
+        if (finished) return;
+        finished = true;
+        clearInterval(timer);
+        btnPause.onclick = null;
+        btnCancel.onclick = null;
         modal.classList.add("hidden");
         resolve(result);
       }
 
-      btnAccept.onclick = () => cleanup({ action: "accept" });
-      btnSkip.onclick = () =>
-        cleanup({ action: "skip", excludeAfterSkip: chkExclude.checked });
+      btnPause.onclick = () => {
+        if (!isPaused) {
+          isPaused = true;
+          countdownEl.textContent = i18n.t("winner_paused");
+          btnPause.textContent = i18n.t("btn_winner_resume");
+          btnPause.className = "btn btn-gold";
+        } else {
+          cleanup("accept");
+        }
+      };
+
+      btnCancel.onclick = () => cleanup("cancel");
     });
   }
 

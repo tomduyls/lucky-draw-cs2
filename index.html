@@ -19,7 +19,7 @@
       <header class="top-bar">
         <div class="brand">
           <span class="badge-live" id="connection-status">DEMO MODE</span>
-          <h1>LUCKY DRAW <span class="accent">GALA</span></h1>
+          <h1 data-i18n="lucky_draw">RÚT THĂM TRÚNG THƯỞNG</h1>
         </div>
 
         <div class="stats-bar">
@@ -32,7 +32,6 @@
             <strong id="eligible-count">0</strong>
           </div>
 
-          <!-- Nút chuyển ngôn ngữ Host -->
           <div class="lang-switch">
             <button type="button" class="lang-btn" data-lang="vi">VI</button>
             <button type="button" class="lang-btn" data-lang="zh">中文</button>
@@ -94,19 +93,19 @@
         </aside>
       </main>
 
-      <!-- GIAI ĐOẠN 2: QUAY THƯỞNG PHONG CÁCH MỞ HÒM CS2 -->
+      <!-- GIAI ĐOẠN 2: QUAY THƯỞNG -->
       <main id="stage-lottery" class="stage hidden">
         <div class="prize-header">
           <div class="prize-stepper">
-            <div class="step" data-step="0" data-i18n="step_third">
+            <div class="step clickable" data-step="0" data-i18n="step_third">
               Giải Ba (6)
             </div>
             <div class="step-line"></div>
-            <div class="step" data-step="1" data-i18n="step_second">
+            <div class="step clickable" data-step="1" data-i18n="step_second">
               Giải Nhì (4)
             </div>
             <div class="step-line"></div>
-            <div class="step" data-step="2" data-i18n="step_first">
+            <div class="step clickable" data-step="2" data-i18n="step_first">
               Giải Nhất (2)
             </div>
           </div>
@@ -114,19 +113,17 @@
           <p id="current-prize-progress" class="prize-subtitle"></p>
         </div>
 
-        <!-- Khung mở hòm CS2 -->
         <section class="cs2-case-wrapper">
           <div class="cs2-needle"></div>
           <div class="cs2-viewport" id="cs2-viewport">
             <div class="cs2-strip" id="cs2-strip">
               <div class="cs2-placeholder" data-i18n="cs2_placeholder">
-                Nhấn nút bên dưới để bắt đầu mở hòm
+                Nhấn nút bên dưới để bắt đầu quay thưởng
               </div>
             </div>
           </div>
         </section>
 
-        <!-- Nút điều khiển quay -->
         <div class="lottery-controls">
           <button
             class="btn btn-ghost"
@@ -149,7 +146,6 @@
           </button>
         </div>
 
-        <!-- Bảng người trúng giải -->
         <section class="winners-board">
           <div class="winner-col" data-tier="third">
             <h3>
@@ -266,18 +262,11 @@
             ✅ Check-in thành công! Hãy nhìn lên màn hình lớn để thấy quả bóng
             của bạn.
           </p>
-          <button
-            class="btn btn-ghost btn-sm"
-            id="btn-checkin-another"
-            data-i18n="btn_checkin_another"
-          >
-            Đăng ký hộ người khác
-          </button>
         </div>
       </div>
     </div>
 
-    <!-- ==================== MODAL: CÔNG BỐ NGƯỜI TRÚNG / WHITELIST ==================== -->
+    <!-- ==================== MODAL: CÔNG BỐ NGƯỜI TRÚNG ==================== -->
     <div id="modal-winner" class="modal-overlay hidden">
       <div class="modal-box winner-modal" id="winner-modal-box">
         <div class="winner-badge" id="modal-winner-badge"></div>
@@ -287,67 +276,40 @@
         <h2 id="modal-winner-name"></h2>
         <p id="modal-winner-prize"></p>
 
-        <div id="whitelist-controls" class="whitelist-box hidden">
-          <p class="wl-notice" data-i18n-html="wl_notice_html"></p>
-          <label class="wl-checkbox">
-            <input type="checkbox" id="wl-exclude-after-skip" checked />
-            <span data-i18n="wl_exclude_label"
-              >Loại khỏi vòng quay sau nếu nhường giải (tránh bốc trúng
-              lại)</span
-            >
-          </label>
-          <div class="wl-buttons">
+        <div class="winner-action-box">
+          <p class="winner-countdown" id="winner-countdown-text"></p>
+          <div class="winner-action-buttons">
             <button
-              class="btn btn-danger btn-lg"
-              id="btn-wl-skip"
-              data-i18n="btn_wl_skip"
+              class="btn btn-danger"
+              id="btn-winner-cancel"
+              data-i18n="btn_winner_cancel"
             >
-              🔄 Không nhận & Quay lại suất này
+              ✕ Vắng mặt / Nhường giải
             </button>
             <button
-              class="btn btn-gold btn-lg"
-              id="btn-wl-accept"
-              data-i18n="btn_wl_accept"
+              class="btn btn-secondary"
+              id="btn-winner-pause"
+              data-i18n="btn_winner_pause"
             >
-              ✅ Xác nhận nhận giải
+              ⏸ Giữ màn hình
             </button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- ==================== MODAL: CÀI ĐẶT & WHITELIST ==================== -->
+    <!-- ==================== MODAL: CÀI ĐẶT SỰ KIỆN ==================== -->
     <div id="modal-settings" class="modal-overlay hidden">
       <div class="modal-box settings-modal">
         <div class="modal-header">
-          <h2 data-i18n="settings_title">⚙️ Cài đặt & Danh sách Whitelist</h2>
+          <h2 data-i18n="settings_title">⚙️ Cài đặt sự kiện</h2>
           <button class="btn-close" id="btn-close-settings">✕</button>
         </div>
 
         <div class="modal-body">
-          <div class="form-group">
-            <label for="whitelist-textarea">
-              <strong data-i18n="wl_textarea_label"
-                >Danh sách Whitelist (Mỗi tên 1 dòng - không phân biệt hoa
-                thường):</strong
-              >
-            </label>
-            <p class="small-hint" data-i18n="wl_textarea_hint"></p>
-            <textarea
-              id="whitelist-textarea"
-              rows="6"
-              data-i18n-placeholder="wl_textarea_placeholder"
-            ></textarea>
-          </div>
-
-          <div class="form-group">
-            <label
-              ><strong data-i18n="wl_quick_label"
-                >Chọn nhanh Whitelist từ người đã Check-in:</strong
-              ></label
-            >
-            <div id="participant-wl-list" class="wl-chip-list"></div>
-          </div>
+          <p class="small-hint" data-i18n="settings_desc">
+            Quản lý cổng quét mã QR hoặc đặt lại dữ liệu cho sự kiện mới.
+          </p>
 
           <hr class="divider" />
 
@@ -368,24 +330,13 @@
             </button>
           </div>
         </div>
-
-        <div class="modal-footer">
-          <button
-            class="btn btn-primary"
-            id="btn-save-settings"
-            data-i18n="btn_save_settings"
-          >
-            💾 Lưu cài đặt
-          </button>
-        </div>
       </div>
     </div>
 
-    <!-- Scripts (Lưu ý: i18n.js đặt trước app.js) -->
-    <script src="js/config.js?v=3"></script>
-    <script src="js/i18n.js?v=3"></script>
-    <script src="js/sound.js?v=3"></script>
-    <script src="js/physics.js?v=3"></script>
-    <script src="js/app.js?v=3"></script>
+    <script src="js/config.js"></script>
+    <script src="js/i18n.js"></script>
+    <script src="js/sound.js"></script>
+    <script src="js/physics.js"></script>
+    <script src="js/app.js"></script>
   </body>
 </html>
