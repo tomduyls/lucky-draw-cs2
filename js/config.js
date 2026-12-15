@@ -49,13 +49,13 @@ window.APP_CONFIG = {
   defaultWhitelist: ["芦老师"],
 
   presetAvatars: [
-    "https://api.dicebear.com/9.x/adventurer/svg?seed=Felix&backgroundColor=b6e3f4",
-    "https://api.dicebear.com/9.x/adventurer/svg?seed=Aneka&backgroundColor=ffd5dc",
-    "https://api.dicebear.com/9.x/adventurer/svg?seed=Leo&backgroundColor=c0aede",
-    "https://api.dicebear.com/9.x/adventurer/svg?seed=Mia&backgroundColor=d1d4f9",
-    "https://api.dicebear.com/9.x/adventurer/svg?seed=Zoe&backgroundColor=ffdfbf",
-    "https://api.dicebear.com/9.x/adventurer/svg?seed=Jack&backgroundColor=a3e635",
-    "https://api.dicebear.com/9.x/adventurer/svg?seed=Luna&backgroundColor=fda4af",
-    "https://api.dicebear.com/9.x/adventurer/svg?seed=Max&backgroundColor=fde047",
+    "https://api.dicebear.com/9.x/notionists/svg?seed=Executive1&backgroundColor=e2e8f0",
+    "https://api.dicebear.com/9.x/notionists/svg?seed=Executive2&backgroundColor=f1f5f9",
+    "https://api.dicebear.com/9.x/notionists/svg?seed=Director3&backgroundColor=fef3c7",
+    "https://api.dicebear.com/9.x/notionists/svg?seed=Manager4&backgroundColor=e0e7ff",
+    "https://api.dicebear.com/9.x/notionists/svg?seed=Leader5&backgroundColor=f3e8ff",
+    "https://api.dicebear.com/9.x/notionists/svg?seed=Partner6&backgroundColor=dcfce7",
+    "https://api.dicebear.com/9.x/notionists/svg?seed=Senior7&backgroundColor=ffe4e6",
+    "https://api.dicebear.com/9.x/notionists/svg?seed=Guest8&backgroundColor=f5f5f4",
   ],
 };
