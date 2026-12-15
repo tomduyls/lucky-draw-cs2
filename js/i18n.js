@@ -72,7 +72,7 @@ window.I18N = (function () {
         "Danh sách Whitelist (Mỗi tên 1 dòng - không phân biệt hoa thường):",
       wl_textarea_hint:
         "Nếu người trong danh sách này trúng thưởng, hệ thống sẽ dừng lại để bạn chọn Nhận hoặc Nhường & Quay lại suất đó.",
-      wl_textarea_placeholder: "Nguyễn Văn Sếp\n王总监",
+      wl_textarea_placeholder: "芦老师",
       wl_quick_label: "Chọn nhanh Whitelist từ người đã Check-in:",
       wl_empty_participants: "Chưa có người check-in",
       btn_reopen_checkin: "🔓 Mở lại cổng quét QR",
@@ -155,7 +155,7 @@ window.I18N = (function () {
       wl_textarea_label: "白名单列表（每行一个姓名，不区分大小写）：",
       wl_textarea_hint:
         "白名单内人员中奖时，系统将暂停，由主持人选择“确认领奖”或“放弃并重抽”。",
-      wl_textarea_placeholder: "王总监\nNguyễn Văn Sếp",
+      wl_textarea_placeholder: "芦老师",
       wl_quick_label: "从已签到人员中快速勾选白名单：",
       wl_empty_participants: "暂无签到人员",
       btn_reopen_checkin: "🔓 重新开放扫码",
