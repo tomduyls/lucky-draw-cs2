@@ -18,7 +18,7 @@ window.APP_CONFIG = {
   wechat: {
     enabled: true, // Đổi thành false nếu muốn quay lại kiểu nhập tay thủ công
     appId: "DAN_APPID_SANDBOX_VAO_DAY",
-    workerUrl: "https://wechat-lucky-proxy.<subdomain>.workers.dev",
+    workerUrl: "https://wechat-lucky-proxy.duybuiduc1.workers.dev/",
   },
 
   // Cơ cấu giải thưởng song ngữ (Giải 3 -> Giải 2 -> Giải Nhất)
