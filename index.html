@@ -61,9 +61,42 @@
         <canvas id="physics-canvas"></canvas>
 
         <aside class="qr-panel">
-          <h2 data-i18n="qr_title">QUÉT MÃ WECHAT ĐỂ THAM GIA</h2>
-          <div id="qrcode-box"></div>
-          <p class="qr-hint" data-i18n="qr_hint">
+          <h2 id="qr-panel-title" data-i18n="qr_title">
+            QUÉT MÃ WECHAT ĐỂ THAM GIA
+          </h2>
+
+          <div class="qr-steps-wrap" id="qr-steps-wrap">
+            <!-- Mã QR 1: Theo dõi tài khoản WeChat -->
+            <div class="qr-step-card hidden" id="qr-step-follow">
+              <span
+                class="qr-step-badge hidden"
+                id="qr-badge-step1"
+                data-i18n="qr_step1_badge"
+                >Bước 1: Quét theo dõi</span
+              >
+              <div class="qr-frame">
+                <img
+                  id="follow-qr-img"
+                  src=""
+                  alt="WeChat Follow QR"
+                  referrerpolicy="no-referrer"
+                />
+              </div>
+            </div>
+
+            <!-- Mã QR 2: Vào thẳng trang Check-in OAuth -->
+            <div class="qr-step-card" id="qr-step-checkin">
+              <span
+                class="qr-step-badge hidden"
+                id="qr-badge-step2"
+                data-i18n="qr_step2_badge"
+                >Bước 2: Quét vào vòng quay</span
+              >
+              <div id="qrcode-box"></div>
+            </div>
+          </div>
+
+          <p class="qr-hint" id="qr-hint-text" data-i18n="qr_hint">
             Mở WeChat → Quét mã → Nhập tên & chọn Avatar
           </p>
           <a

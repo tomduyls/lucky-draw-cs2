@@ -468,40 +468,69 @@
     document.getElementById("host-app").classList.remove("hidden");
     updateConnectionBadge();
 
-    // 1. Tạo mã QR (tự động đi qua cổng WeChat OAuth nếu đã bật cfg.wechat.enabled)
+    // 1. Tạo mã QR (hỗ trợ cả chế độ 1 QR duy nhất qua Bot và chế độ 2 bước QR)
     const checkinUrl =
       window.location.origin + window.location.pathname + "?mode=checkin";
     document.getElementById("direct-checkin-link").href = checkinUrl;
 
-    const wxAppId = cfg.wechat && (cfg.wechat.appId || cfg.wechat.appID);
-    let qrTargetUrl = checkinUrl;
+    const wx = cfg.wechat || {};
+    const wxAppId = wx.appId || wx.appID;
+    const followQrUrl = (wx.followQrUrl || "").trim();
+    const isSingleFollowMode = Boolean(wx.singleQrMode && followQrUrl);
+    const isDualMode = Boolean(!wx.singleQrMode && followQrUrl);
 
-    if (
-      cfg.wechat &&
-      cfg.wechat.enabled &&
-      wxAppId &&
-      wxAppId !== "DAN_APPID_SANDBOX_VAO_DAY"
-    ) {
-      const redirectUri = encodeURIComponent(checkinUrl);
-      qrTargetUrl =
-        `https://open.weixin.qq.com/connect/oauth2/authorize` +
-        `?appid=${wxAppId.trim()}` +
-        `&redirect_uri=${redirectUri}` +
-        `&response_type=code` +
-        `&scope=snsapi_userinfo` +
-        `&state=checkin#wechat_redirect`;
+    const qrStepsWrap = document.getElementById("qr-steps-wrap");
+    const stepFollowEl = document.getElementById("qr-step-follow");
+    const stepCheckinEl = document.getElementById("qr-step-checkin");
+    const badgeStep1 = document.getElementById("qr-badge-step1");
+    const badgeStep2 = document.getElementById("qr-badge-step2");
+    const followQrImg = document.getElementById("follow-qr-img");
+    const qrHintText = document.getElementById("qr-hint-text");
+
+    if (followQrUrl && followQrImg) {
+      followQrImg.referrerPolicy = "no-referrer";
+      followQrImg.src = followQrUrl;
     }
 
-    console.log("QR URL:", qrTargetUrl);
+    if (isSingleFollowMode) {
+      // Chế độ 1 mã QR duy nhất (Quét Follow -> Bot gửi link Check-in)
+      stepFollowEl.classList.remove("hidden");
+      stepCheckinEl.classList.add("hidden");
+      qrHintText.dataset.i18n = "qr_hint_single_follow";
+      qrHintText.textContent = i18n.t("qr_hint_single_follow");
+    } else {
+      if (isDualMode) {
+        // Chế độ 2 bước QR: Bước 1 Follow -> Bước 2 Check-in
+        qrStepsWrap.classList.add("dual-mode");
+        stepFollowEl.classList.remove("hidden");
+        badgeStep1.classList.remove("hidden");
+        badgeStep2.classList.remove("hidden");
+        qrHintText.dataset.i18n = "qr_hint_dual";
+        qrHintText.textContent = i18n.t("qr_hint_dual");
+      }
 
-    new QRCode(document.getElementById("qrcode-box"), {
-      text: qrTargetUrl,
-      width: 210,
-      height: 210,
-      colorDark: "#0b0f19",
-      colorLight: "#ffffff",
-      correctLevel: QRCode.CorrectLevel.L,
-    });
+      let qrTargetUrl = checkinUrl;
+      if (wx.enabled && wxAppId && wxAppId !== "DAN_APPID_SANDBOX_VAO_DAY") {
+        const redirectUri = encodeURIComponent(checkinUrl);
+        qrTargetUrl =
+          `https://open.weixin.qq.com/connect/oauth2/authorize` +
+          `?appid=${wxAppId.trim()}` +
+          `&redirect_uri=${redirectUri}` +
+          `&response_type=code` +
+          `&scope=snsapi_userinfo` +
+          `&state=checkin#wechat_redirect`;
+      }
+
+      const qrSize = isDualMode ? 132 : 210;
+      new QRCode(document.getElementById("qrcode-box"), {
+        text: qrTargetUrl,
+        width: qrSize,
+        height: qrSize,
+        colorDark: "#0b0f19",
+        colorLight: "#ffffff",
+        correctLevel: QRCode.CorrectLevel.L,
+      });
+    }
 
     // 2. Khởi chạy Canvas bóng vật lý
     physics = new BallPhysics(document.getElementById("physics-canvas"));

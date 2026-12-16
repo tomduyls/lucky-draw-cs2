@@ -82,6 +82,12 @@ window.I18N = (function () {
         "⚠️ WeChat đang ở chế độ xem nhanh nên chưa trả Avatar thật. Hãy bấm nút '使用完整服务' (Sử dụng đầy đủ dịch vụ) ở góc dưới bên phải màn hình, hoặc nhập tên trực tiếp bên dưới:",
       wechat_error:
         "⚠️ Không lấy được thông tin WeChat, bạn hãy nhập tên thủ công bên dưới:",
+      qr_step1_badge: "Bước 1: Quét theo dõi",
+      qr_step2_badge: "Bước 2: Quét vào vòng quay",
+      qr_hint_single_follow:
+        "Mở WeChat → Quét mã → Bấm Theo dõi (关注) → Bấm vào link tin nhắn gửi về để tham gia",
+      qr_hint_dual:
+        "Quét Bước 1 để theo dõi, sau đó quét Bước 2 để vào vòng quay",
     },
 
     zh: {
@@ -159,6 +165,11 @@ window.I18N = (function () {
       wechat_snapshot_tip:
         "⚠️ 当前为微信网页快照模式，无法获取真实头像。请点击右下角“使用完整服务”，或在下方手动填写：",
       wechat_error: "⚠️ 获取微信信息失败，请在下方手动填写姓名参与：",
+      qr_step1_badge: "第1步：扫码关注",
+      qr_step2_badge: "第2步：扫码参与抽奖",
+      qr_hint_single_follow:
+        "打开微信 → 扫码关注 → 点击自动回复的链接即可进入抽奖",
+      qr_hint_dual: "请先扫第1步关注，再扫第2步进入大屏抽奖",
     },
   };
 

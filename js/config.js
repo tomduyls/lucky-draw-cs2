@@ -19,6 +19,11 @@ window.APP_CONFIG = {
     enabled: true, // Đổi thành false nếu muốn quay lại kiểu nhập tay thủ công
     appId: "wx81cff406b03f0ca7",
     workerUrl: "https://wechat-lucky-proxy.duybuiduc1.workers.dev",
+    followQrUrl:
+      "https://mmbiz.qpic.cn/mmbiz_jpg/fiac1Zv3AGRTN4KzLDIsK9vjDq7XprgrFDCeZ9NCtOlWVibLd0wibnOibwfSaBVrmNz6yylvicgaMzaNC6Nx7Cpy4RfQcicraEKAHF8O3ny4t2u2g/0",
+    // true  = Chỉ hiện ĐÚNG 1 mã QR trên (dùng chung với Phần 1 - Bot tự gửi link Check-in)
+    // false = Hiện cả 2 bước (Bước 1: Quét theo dõi -> Bước 2: Quét vào vòng quay)
+    singleQrMode: true,
   },
 
   // Cơ cấu giải thưởng song ngữ (Giải 3 -> Giải 2 -> Giải Nhất)

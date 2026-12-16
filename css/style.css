@@ -982,3 +982,59 @@ body {
   opacity: 0.25;
   cursor: not-allowed;
 }
+
+/* ==================== 1-QR & 2-STEP QR LAYOUT ==================== */
+.qr-panel {
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
+}
+
+.qr-steps-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.qr-step-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.qr-step-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde047;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  padding: 3px 10px;
+  border-radius: 99px;
+}
+
+.qr-frame {
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 12px;
+  display: inline-block;
+}
+
+#follow-qr-img {
+  display: block;
+  width: 210px;
+  height: 210px;
+  object-fit: contain;
+}
+
+.qr-steps-wrap.dual-mode .qr-frame,
+.qr-steps-wrap.dual-mode #qrcode-box {
+  padding: 8px;
+  margin-bottom: 0;
+}
+
+.qr-steps-wrap.dual-mode #follow-qr-img {
+  width: 132px;
+  height: 132px;
+}
