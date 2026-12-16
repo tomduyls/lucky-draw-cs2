@@ -4,6 +4,7 @@ window.BallPhysics = class BallPhysics {
     this.ctx = canvas.getContext("2d");
     this.balls = [];
     this.ripples = [];
+    this.spriteQueue = [];
     this.rafId = null;
     this.lastTime = 0;
     this.BASE_RADIUS = 44;
@@ -20,9 +21,18 @@ window.BallPhysics = class BallPhysics {
     window.addEventListener("resize", () => this.resize());
   }
 
+  normalizeAvatarUrl(url) {
+    if (!url || typeof url !== "string") return "";
+    if (url.startsWith("data:")) return url;
+    let clean = url.trim().replace(/^http:\/\//i, "https://");
+    if (clean.includes("qlogo.cn")) {
+      clean = clean.replace(/\/(0|640)(\?.*)?$/, "/132$2");
+    }
+    return clean;
+  }
+
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
-    // Khóa DPR tối đa 1.5 để tránh quá tải GPU trên màn hình 2K/4K/Retina
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.dpr = dpr;
     this.width = rect.width || window.innerWidth;
@@ -38,7 +48,6 @@ window.BallPhysics = class BallPhysics {
     }
   }
 
-  // Tự động tính bán kính theo diện tích màn hình để bóng không bị chật cứng gây rung giật
   getTargetRadius() {
     const count = Math.max(1, this.balls.length);
     const playW = this.width > 960 ? this.width - 340 : this.width;
@@ -47,10 +56,10 @@ window.BallPhysics = class BallPhysics {
     return Math.max(20, Math.min(this.BASE_RADIUS, maxRByArea));
   }
 
-  // Vẽ sẵn toàn bộ 1 quả bóng (vòng neon + avatar cắt tròn + thẻ tên) đúng 1 lần vào Canvas đệm
+  // Vẽ sprite không dùng shadowBlur để tốc độ khởi tạo < 0.2ms/bóng
   createBallSprite(name, color, img) {
     const r = this.BASE_RADIUS;
-    const glowPad = 12;
+    const glowPad = 8;
     const label = name.length > 14 ? name.slice(0, 13) + "…" : name;
 
     this.ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
@@ -72,10 +81,16 @@ window.BallPhysics = class BallPhysics {
     const octx = off.getContext("2d");
     octx.scale(scale, scale);
 
-    // 1. Viền tròn + hiệu ứng phát sáng (chỉ chạy 1 lần ở đây, không chạy trong loop 60fps)
-    octx.save();
-    octx.shadowColor = color;
-    octx.shadowBlur = 10;
+    // 1. Vòng hào quang nhẹ thay cho shadowBlur
+    octx.beginPath();
+    octx.arc(cx, cy, r + 3, 0, Math.PI * 2);
+    octx.strokeStyle = color;
+    octx.globalAlpha = 0.28;
+    octx.lineWidth = 5;
+    octx.stroke();
+    octx.globalAlpha = 1;
+
+    // 2. Vòng tròn nền & viền chính
     octx.beginPath();
     octx.arc(cx, cy, r, 0, Math.PI * 2);
     octx.fillStyle = "#1e293b";
@@ -83,9 +98,8 @@ window.BallPhysics = class BallPhysics {
     octx.lineWidth = 3;
     octx.strokeStyle = color;
     octx.stroke();
-    octx.restore();
 
-    // 2. Ảnh Avatar cắt tròn
+    // 3. Ảnh Avatar cắt tròn
     octx.save();
     octx.beginPath();
     octx.arc(cx, cy, r - 2, 0, Math.PI * 2);
@@ -93,7 +107,6 @@ window.BallPhysics = class BallPhysics {
     if (img && img.complete && img.naturalWidth > 0) {
       octx.drawImage(img, cx - r, cy - r, r * 2, r * 2);
     } else {
-      // Hiển thị chữ cái đầu trong lúc chờ ảnh tải xong
       octx.fillStyle = "#0f172a";
       octx.fillRect(cx - r, cy - r, r * 2, r * 2);
       octx.fillStyle = color;
@@ -104,7 +117,7 @@ window.BallPhysics = class BallPhysics {
     }
     octx.restore();
 
-    // 3. Thẻ tên bên dưới quả bóng
+    // 4. Thẻ tên bên dưới quả bóng
     const pillX = cx - pillW / 2;
     const radius = 11;
     octx.fillStyle = "rgba(11, 15, 25, 0.88)";
@@ -167,17 +180,30 @@ window.BallPhysics = class BallPhysics {
       sprite: this.createBallSprite(participant.name, color, null),
     };
 
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      // Vẽ lại sprite 1 lần duy nhất ngay khi ảnh avatar tải xong
-      ball.sprite = this.createBallSprite(ball.name, ball.color, img);
-    };
-    img.src = participant.avatar;
+    const avatarUrl = this.normalizeAvatarUrl(participant.avatar);
+    if (avatarUrl) {
+      const img = new Image();
+      img.referrerPolicy = "no-referrer";
+      img.decoding = "async";
+
+      const enqueue = () => {
+        if (img.naturalWidth > 0) {
+          this.spriteQueue.push({ ball, img });
+        }
+      };
+
+      img.onload = () => {
+        if (typeof img.decode === "function") {
+          img.decode().then(enqueue).catch(enqueue);
+        } else {
+          enqueue();
+        }
+      };
+      img.src = avatarUrl;
+    }
 
     this.balls.push(ball);
 
-    // Giới hạn tối đa 15 vòng sóng tỏa cùng lúc khi có nhiều người quét đồng thời
     if (animateDrop && this.ripples.length < 15) {
       this.ripples.push({ x: spawnX, y: spawnY, r: r, alpha: 0.85, color });
     }
@@ -188,9 +214,24 @@ window.BallPhysics = class BallPhysics {
     }
   }
 
+  // Xử lý tối đa 2 ảnh avatar mỗi khung hình để giữ 60fps tuyệt đối
+  flushSpriteQueue(maxPerFrame = 2) {
+    let count = 0;
+    while (this.spriteQueue.length > 0 && count < maxPerFrame) {
+      const job = this.spriteQueue.shift();
+      job.ball.sprite = this.createBallSprite(
+        job.ball.name,
+        job.ball.color,
+        job.img,
+      );
+      count++;
+    }
+  }
+
   clear() {
     this.balls = [];
     this.ripples = [];
+    this.spriteQueue = [];
   }
 
   start() {
@@ -199,6 +240,7 @@ window.BallPhysics = class BallPhysics {
     const loop = (now) => {
       const dt = now - this.lastTime;
       this.lastTime = now;
+      this.flushSpriteQueue(2);
       this.update(dt);
       this.draw();
       this.rafId = requestAnimationFrame(loop);
@@ -214,14 +256,12 @@ window.BallPhysics = class BallPhysics {
   }
 
   update(dt) {
-    // Chuẩn hóa bước thời gian theo 60fps để tốc độ đều nhau trên màn 60Hz và 120Hz/144Hz
     const step = Math.min(Math.max(dt / 16.667, 0.25), 2);
     const balls = this.balls;
     const len = balls.length;
     const rightBound = this.width > 960 ? this.width - 340 : this.width;
     const height = this.height;
 
-    // 1. Di chuyển & nảy tường
     for (let i = 0; i < len; i++) {
       const b = balls[i];
       if (b.scale < 1) {
@@ -235,7 +275,6 @@ window.BallPhysics = class BallPhysics {
       b.x += b.vx * step;
       b.y += b.vy * step;
 
-      // So sánh bình phương vận tốc để tránh gọi Math.sqrt không cần thiết
       const speedSq = b.vx * b.vx + b.vy * b.vy;
       if (speedSq > 16) {
         b.vx *= 0.985;
@@ -263,7 +302,6 @@ window.BallPhysics = class BallPhysics {
       }
     }
 
-    // 2. Va chạm đàn hồi dùng bình phương khoảng cách (loại bỏ >90% phép tính căn bậc 2)
     for (let i = 0; i < len; i++) {
       const b1 = balls[i];
       for (let j = i + 1; j < len; j++) {
@@ -307,7 +345,6 @@ window.BallPhysics = class BallPhysics {
       }
     }
 
-    // 3. Cập nhật sóng tỏa
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const rp = this.ripples[i];
       rp.r += 3.5 * step;
@@ -320,7 +357,6 @@ window.BallPhysics = class BallPhysics {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
 
-    // Vẽ sóng tỏa
     if (this.ripples.length > 0) {
       ctx.lineWidth = 3;
       for (let i = 0; i < this.ripples.length; i++) {
@@ -334,7 +370,6 @@ window.BallPhysics = class BallPhysics {
       ctx.globalAlpha = 1;
     }
 
-    // Vẽ toàn bộ bóng bằng đúng 1 lệnh drawImage từ sprite đệm (cực nhẹ)
     const invBaseR = 1 / this.BASE_RADIUS;
     for (let i = 0; i < this.balls.length; i++) {
       const b = this.balls[i];

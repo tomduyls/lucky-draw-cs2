@@ -311,9 +311,9 @@
         }
 
         const participant = {
-          id: data.openid, // Khóa cứng theo WeChat OpenID -> 1 nick WeChat chỉ quét được 1 lần
+          id: data.openid,
           name: data.nickname,
-          avatar: data.avatar || selectedAvatar,
+          avatar: normalizeAvatarUrl(data.avatar) || selectedAvatar,
           joinedAt: Date.now(),
         };
 
@@ -540,8 +540,12 @@
 
   function addParticipantToHost(p, withSound) {
     if (state.participants.some((item) => item.id === p.id)) return;
-    state.participants.push(p);
-    physics.addParticipant(p, withSound);
+    const normalized = {
+      ...p,
+      avatar: normalizeAvatarUrl(p.avatar) || cfg.presetAvatars[0],
+    };
+    state.participants.push(normalized);
+    physics.addParticipant(normalized, withSound);
     if (withSound) SoundEngine.playJoin();
     updateStatsUI();
   }
@@ -1154,6 +1158,16 @@
     link.href = URL.createObjectURL(blob);
     link.download = `winners-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
+  }
+
+  function normalizeAvatarUrl(url) {
+    if (!url || typeof url !== "string") return "";
+    if (url.startsWith("data:")) return url;
+    let clean = url.trim().replace(/^http:\/\//i, "https://");
+    if (clean.includes("qlogo.cn")) {
+      clean = clean.replace(/\/(0|640)(\?.*)?$/, "/132$2");
+    }
+    return clean;
   }
 
   // ==================== CHẠY ỨNG DỤNG ====================
